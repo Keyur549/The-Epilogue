@@ -462,7 +462,7 @@ function useLife(k,target){
   });
 }
 function pukarHelp(a){ socket.emit('player:pukarHelp',{code:state.code,name:state.name,asker:a},(res)=>{ if(res&&!res.ok){ state.pmsg=res.error||'મદદ થઈ નહિ.'; clearTimeout(state.pmsgT); state.pmsgT=setTimeout(()=>{ state.pmsg=''; render(); },4000); } render(); }); }
-function stkIn(r,L,qi){ if(L.streak==null||qi==null) return false; const seq=r.usedIdx||[], pos=seq.indexOf(L.streak); return pos>=0 && seq.indexOf(qi)>=pos && seq.indexOf(qi)<pos+3; }
+function stkIn(r,L,qi){ if(qi==null) return false; const me=r.players&&r.players[state.name]; return !!(me&&me.stkQ&&me.stkQ.indexOf(qi)>=0); }
 function lifeHTML(r,p){
   const L=p.lives||{}, cur=r.curIdx, q=(r.status==='question'&&!r.paused), inQ=r.status==='question';
   const usedHere=['safety','madad','pukar','streak','recharge'].some(k=>L[k]===cur)&&inQ;
@@ -484,7 +484,7 @@ function lifeHTML(r,p){
   if(inQ){
     const z=state.zl;
     if(p.zone&&z&&z.qi===cur) h+=z.pct!=null?`<div class="zlive">👥 તમારા Zone ના <b>${z.pct}%</b> Players એ આ પ્રશ્ન સાચો આપ્યો છે <span>(${z.c}/${z.n})</span><div class="zbar"><i style="width:${z.pct}%"></i></div><small>ઓછું % હોય તો 🤝 Madad / ➕ Extra Vote વિચારો</small></div>`:`<div class="zlive">👥 Zone નું live % — ઓછામાં ઓછા 3 active Players જવાબ આપે પછી દેખાશે</div>`;
-    if(L.streak!=null){ const seq=r.usedIdx||[], pos=seq.indexOf(L.streak); const done=pos>=0?Math.min(3,seq.length-pos):0; if(pos>=0&&done<=3&&!(seq.length-pos>3)) h+=`<div class="cpy">🔥 Bonus Streak ચાલુ: પ્રશ્ન <b>${Math.min(3,done)}/3</b> — બધા સાચા તો <b>+10</b>, નહિ તો <b>−5</b>.</div>`; }
+    { const me=r.players&&r.players[state.name]; if(L.streak!=null&&me&&me.stkDone!=null&&me.stkDone<3) h+=`<div class="cpy">🔥 Bonus Streak ચાલુ: પ્રશ્ન <b>${me.stkDone}/3</b> (જેનો જવાબ તમારા Card માં હોય તે જ ગણાય) — બધા સાચા તો <b>+10</b>, નહિ તો <b>−5</b>.</div>`; }
     if(p._md&&p._md.qi===cur) h+=`<div class="cpy">🤝 તમારા Zone ના ${p._md.n} Players માંથી:`+p._md.list.map(x=>`<div>${esc(x.text)}<i>${x.pct}%</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ ભીડ ખોટી પણ હોઈ શકે.</div></div>`;
     if(L.pukar===cur){ const pk=(p._pk&&p._pk.qi===cur)?p._pk:{list:[],n:0}; h+=`<div class="cpy">📣 Zone Pukar ચાલુ — ${pk.n}/5 સાથીઓએ મદદ કરી`+(pk.list.length?pk.list.map(x=>`<div>${esc(x.text)}<i>${x.c} સાથી</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ હિંટ છે, ગેરંટી નથી. અંતિમ જવાબ તમારો.</div>`:'<div style="font-weight:600;font-size:.8rem;margin-top:4px">⏳ મદદ આવવાની રાહ જુઓ…</div>')+`</div>`; }
     (r.pukarAsks||[]).forEach(a=>{ h+=`<div class="cpy" style="background:linear-gradient(135deg,#ede9fe,#fce7f3)">📣 <b>${esc(a.asker)}</b> ને મદદ જોઈએ છે `+(a.helped?'<br>✅ તમે મદદ કરી (+1, જવાબ સાચો હોય તો +2)':(a.left>0?`<br><button class="btn" style="margin-top:6px" onclick="pukarHelp(this.dataset.a)" data-a="${esc(a.asker)}">🤝 મદદ કરો</button> <small>(${a.left} સીટ બાકી · +1, સાચો જવાબ હોય તો +2)</small>`:'<br>મદદ પૂરી થઈ ગઈ.'))+`</div>`; });
@@ -1387,8 +1387,8 @@ function zchVote(){ var r=state.room; if(!r||r.status!=='question'||r.paused) re
 function zchHTML(r,p){ try{ if(r.zchOff||!p||!zchKey2(p.zone)||!r.zoneProg||r.zoneProg.length<2||!(r.status==='question'||r.status==='locked')) return '';
   if(((r.questions&&r.questions[r.curIdx]||{}).m||1)<2) return '';   /* no Chaos in Mode-1 */
   var k=zchKey2(p.zone), q=r.curIdx, out='';
-  if(p.chsb&&p.chsb.qi===q) out+='<div class="zchbn" style="background:linear-gradient(135deg,#0e7490,#164e63)">🛡 <b>ZONE SHIELD!</b> '+esc(p.chsb.from)+' Zone નું Chaos તમારા Zone ના Shield એ રોક્યું અને એમના પર જ પાછું ફર્યું! 😎</div>';
-  if(p.chz&&p.chz.qi===q&&p.chz.refl){ out+='<div class="zchbn">🛡 <b>Chaos પાછું ફર્યું!</b> '+esc(p.chz.from)+' Zone પાસે Shield હતું — Chaos તમારા Zone ના Card પર જ પાછું આવ્યું. બનતી <b>અધૂરી Line તૂટી ગઈ</b>! જે Line Claim કરી ચૂક્યા છો તે સલામત.</div>'; }
+  if(p.chsb&&p.chsb.qi===q) out+='<div class="zchbn" style="background:linear-gradient(135deg,#0e7490,#164e63)">🛡 <b>KAVACH!</b> '+esc(p.chsb.from)+' Zone નું Chaos તમારા કવચ એ રોક્યું — તમારું Card બચી ગયું! 😎</div>';
+  if(false){}
   else if(p.chz&&p.chz.qi===q){ out+='<div class="zchbn">💥 <b>MEGA CHAOS!</b> '+esc(p.chz.from)+' Zone એ Chaos વાપર્યો. તમારા Card ના ખાના ફરી ગયા, જવાબ આપેલા પણ (જવાબ ખાના સાથે જ ફરે છે). બનતી <b>અધૂરી Line તૂટી ગઈ</b>! જે Line તમે <b>Claim</b> કરી ચૂક્યા છો તે ફરી નથી.</div>'; }
   if((r.chaosUsed||{})[k]) return out+'<div class="zchst">💥 તમારા Zone એ Mega Chaos વાપરી લીધું ✔ (ફક્ત 1 વાર)</div>';
   var v=(r.zv||{})[k], cnt=v?(' ('+v.n+'/'+v.need+')'):'', msg=state.zchmsg?'<div class="zchst">'+esc(state.zchmsg)+'</div>':'';
@@ -1396,11 +1396,11 @@ function zchHTML(r,p){ try{ if(r.zchOff||!p||!zchKey2(p.zone)||!r.zoneProg||r.zo
   if(p.zchv) return out+'<button class="zchb" disabled>✔ તમારો Vote નોંધાયો'+cnt+'<small>Zone-mates ને પણ દબાવવા કહો!</small></button>'+msg;
   return out+'<button class="zchb" onclick="zchVote()">💥 Mega Chaos'+cnt+'<small>તમારા Zone ના 50% Players દબાવે તો બધા બીજા Zone ના Card ના ખાના ફરશે અને અધૂરી Line તૂટશે (Claim કરેલી Line સલામત) · ફક્ત 1 વાર</small></button>'+msg; }catch(e){ return ''; } }
 (function(){ var sn=0; setInterval(function(){ try{ var r=state.room,p=r&&r.players&&r.players[state.name]; if(!r||!p||!p.chsb||p.chsb.ts===sn) return; sn=p.chsb.ts; if(p.chsb.qi!==r.curIdx) return;
-  var d=document.createElement('div'); d.id='chfx'; d.style.background='rgba(8,70,90,.86)'; d.innerHTML='<div style="text-align:center"><i>🛡</i>ZONE SHIELD!</div>'; document.body.appendChild(d); setTimeout(function(){ try{d.remove();}catch(e){} },1150);
+  var d=document.createElement('div'); d.id='chfx'; d.style.background='rgba(8,70,90,.86)'; d.innerHTML='<div style="text-align:center"><i>🛡</i>KAVACH!</div>'; document.body.appendChild(d); setTimeout(function(){ try{d.remove();}catch(e){} },1150);
   try{ if(navigator.vibrate) navigator.vibrate([40,30,120]); }catch(e){} }catch(e){} },250); })();
 (function(){ var seen=0; setInterval(function(){ try{ var r=state.room,p=r&&r.players&&r.players[state.name]; if(!r||!p||!p.chz||p.chz.ts===seen) return; seen=p.chz.ts;
   if(r.status!=='question'||p.chz.qi!==r.curIdx) return; window.__chLock=Date.now()+1000;
-  var d=document.createElement('div'); d.id='chfx'; d.innerHTML='<div style="text-align:center"><i>'+(p.chz.refl?'🛡':'💥')+'</i>'+(p.chz.refl?'પાછું ફર્યું!':'MEGA CHAOS!')+'</div>'; document.body.appendChild(d);
+  var d=document.createElement('div'); d.id='chfx'; d.innerHTML='<div style="text-align:center"><i>'+'💥'+'</i>'+'MEGA CHAOS!'+'</div>'; document.body.appendChild(d);
   document.body.classList.add('chshake'); setTimeout(function(){ try{ d.remove(); document.body.classList.remove('chshake'); }catch(e){} },1150);
   try{ if(navigator.vibrate) navigator.vibrate([80,40,80]); }catch(e){} }catch(e){} },250); })();
 </script>

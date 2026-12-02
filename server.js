@@ -188,7 +188,13 @@ function zkey(p){ return String(p.zone||'').trim().toLowerCase(); }
 const STREAK_LEN = 3, STREAK_WIN = 10, STREAK_LOSE = -5;
 function streakStarts(p){ return [...((p.lifeOld&&p.lifeOld.streak)||[]), ...(p.lives&&p.lives.streak!=null?[p.lives.streak]:[])]; }
 // the Bonus Streak covers the question it was started on + the next 2 asked questions; returns null while it is not finished
-function streakWindow(room, sq){ const seq = room.usedIdx||[]; const pos = seq.indexOf(sq); if (pos<0 || pos+STREAK_LEN>seq.length) return null; return seq.slice(pos,pos+STREAK_LEN); }
+// Questions whose answer is NOT on the player's card are skipped: the window = start + the next asked questions that ARE on his card (3 in total).
+function streakWinPart(room, sq, p){ const seq = room.usedIdx||[]; const pos = seq.indexOf(sq); if (pos<0) return []; const w=[]; for (let i=pos;i<seq.length&&w.length<STREAK_LEN;i++){ const q=room.questions[seq[i]]; if (q && p.card.includes(q.a)) w.push(seq[i]); } return w; }
+function streakWindow(room, sq, p){ const w = streakWinPart(room, sq, p); return w.length===STREAK_LEN ? w : null; }
+// for the player's own screen: questions of his streak windows (the CURRENT question is left out unless it is the start, so it never hints whether the answer is on his card)
+function streakView(room, p){ const qs=[]; let done=null; const live=(room.status==='question'||room.status==='locked')&&room.curIdx!=null;
+  for (const sq of streakStarts(p)){ const w=streakWinPart(room,sq,p).filter(q=>!(live&&q===room.curIdx&&q!==sq)); w.forEach(q=>qs.push(q)); if (p.lives&&p.lives.streak===sq) done=w.length; }
+  return {stkQ:qs, stkDone:done}; }
 // Mode-3 Recharge: the Player's earlier Mode-2 use of that line is archived and the line becomes usable once more
 function rcTake(p, life){ if (p.lives[life]!=null){ if(!p.lifeOld) p.lifeOld={}; (p.lifeOld[life]=p.lifeOld[life]||[]).push(p.lives[life]); delete p.lives[life]; } p.rcOpen=false; }
 function markCell(p, qi){ const k = Object.keys(p.marks).find(k=>p.marks[k]===qi); return k===undefined ? undefined : +k; }
@@ -319,7 +325,7 @@ function playerResults(room, pname){
   const wrongCount = cellState.filter(s=>s==='red').length;
   const fullHouse = cellState.every(s=>s==='green');
   let streakOk = null;
-  for (const sq of streakStarts(p)){ const w = streakWindow(room, sq); if (!w) continue; const okAll = w.every(q=>{ const ci=markCell(p,q); return ci!==undefined && p.card[ci]===room.questions[q].a; }); streakPts += okAll ? STREAK_WIN : STREAK_LOSE; streakOk = okAll; }
+  for (const sq of streakStarts(p)){ const w = streakWindow(room, sq, p); if (!w) continue; const okAll = w.every(q=>{ const ci=markCell(p,q); return ci!==undefined && p.card[ci]===room.questions[q].a; }); streakPts += okAll ? STREAK_WIN : STREAK_LOSE; streakOk = okAll; }
   let mysteryPts = 0; const mysteryQs = [];
   for (const qi of (room.mystery||[])){ if(!room.usedIdx.includes(qi)) continue; const ci=markCell(p,qi); if(ci===undefined || room.questions[qi].a!==p.card[ci]) continue; const pt=mystReward(room,pname,qi); mysteryPts+=pt; mysteryQs.push({qi,pts:pt}); }
   const sank=[]; let sankPts=0, zonePrat=0; const SS=sankSummary(room), KF=karmaFx(room);
@@ -419,7 +425,7 @@ function zoneProgOf(room){ const m={}, q=room.curIdx, live=(room.status==='quest
 // 🎨 optional colour overrides (RGB/HEX) — empty = game keeps its original colours
 function cleanColors(c){ if(!c||typeof c!=='object') return null; const o={}; let n=0; for(const k of Object.keys(c)){ if(n>=60) break; if(/^[a-z][a-z0-9]{0,7}$/.test(k) && /^#[0-9a-fA-F]{6}$/.test(String(c[k]||''))){ o[k]=String(c[k]).toLowerCase(); n++; } } return n?o:null; }
 function slimBase(room){
-  const { clientMap, tokens, cert, players, zshU, zoneCards, zoneSet, zoneInfo, results, zlock, mystery, voteSet, sank, karma, qOpenAt, pukar, ...rest } = room;
+  const { clientMap, tokens, cert, players, pshU, zoneCards, zoneSet, zoneInfo, results, zlock, mystery, voteSet, sank, karma, qOpenAt, pukar, ...rest } = room;
   const n = Object.keys(players).length;
   if (room.status==='revealed'){
     const keep = {};
@@ -439,6 +445,7 @@ function slimFor(room, S, name){
     const k = zkey(p);
     if (room.status==='revealed'){ players[name] = {...p, res:room.results[name]}; if (k && room.zoneInfo[k]) out.myZone = room.zoneInfo[k]; }
     else { players[name] = pubPlayer(room, p, true); if (k){ out.zoneCard = ensureZoneCard(room,k); out.zoneLock = (room.zlock && room.zlock[k]) || null; } }
+    Object.assign(players[name], streakView(room, p));
   }
   return out;
 }
@@ -491,20 +498,16 @@ function emitZoneLive(code, r){
 const ZCH_PCT = 50, ZCH_MIN = 2, ZCH_ALL = true;   // ZCH_ALL=false -> only ONE random other zone is hit
 const ZCH_MEGA = true;   // true = 💥 MEGA Chaos (every cell moves, answered ones too, and the shuffle never leaves a full row/column/diagonal of marks); false = Soft (only empty cells move)
 const ZCH_MIN_MODE = 2;  // Chaos exists from Mode-2 onwards (never in Mode-1)
-// 🛡 SILENT Zone Shield: every time ZSH_PCT % of a zone's online players have completed ANOTHER run of ZSH_RUN correct answers in a row (counting only questions whose answer is on that player's own card),
-// the zone secretly earns one more Shield (no limit on how many times over the game). Nobody is told (that would reveal that answers were right). When a Chaos hits a zone that holds a Shield, one Shield is used up,
-// that zone's cards stay untouched and the Chaos BOUNCES BACK: the attacking zone's cards are shuffled instead.
-const ZSH_PCT = 40, ZSH_RUN = 3;
-function zoneShields(r, code, k){
-  const me=zoneRoster(r,code)[k]; if(!me||!me.names.length) return 0;
-  const seq=r.usedIdx||[], pos=seq.indexOf(r.curIdx), upto=pos<0?seq.length:pos, runs=[];
-  for(const n of me.names){ const p=r.players[n]; let run=0, done=0;
-    for(let i=0;i<upto;i++){ const qi=seq[i], q=r.questions[qi]; if(!q||!p.card.includes(q.a)) continue;
-      const ci=markCell(p,qi); if(ci!==undefined && p.card[ci]===q.a){ if(++run===ZSH_RUN){ done++; run=0; } } else run=0; }
-    runs.push(done); }
-  const need=Math.max(1, Math.ceil(me.names.length*ZSH_PCT/100)); let earned=0;
-  for(let n=1;n<=30;n++){ if(runs.filter(x=>x>=n).length>=need) earned=n; else break; }
-  return earned-((r.zshU||{})[k]||0);
+// 🛡 SILENT personal Kavach: every time a player completes ANOTHER run of PSH_RUN correct answers in a row (counting only questions whose answer is on his own card) he secretly earns one Kavach
+// (no limit over the game). Nobody is told (that would reveal that answers were right). When a Mega Chaos hits his zone, ONE Kavach of his is used up and HIS card stays untouched; players
+// without a Kavach get their cards shuffled. The Chaos never bounces back on the attacking zone.
+const PSH_RUN = 3;
+function playerShields(r, name){
+  const p=r.players[name]; if(!p) return 0;
+  const seq=r.usedIdx||[], pos=seq.indexOf(r.curIdx), upto=pos<0?seq.length:pos; let run=0, done=0;
+  for(let i=0;i<upto;i++){ const qi=seq[i], q=r.questions[qi]; if(!q||!p.card.includes(q.a)) continue;
+    const ci=markCell(p,qi); if(ci!==undefined && p.card[ci]===q.a){ if(++run===PSH_RUN){ done++; run=0; } } else run=0; }
+  return done-((r.pshU||{})[name]||0);
 }
 const zchKey = z => String(z||'').trim().toLowerCase();
 function zoneRoster(r, code){
@@ -556,15 +559,12 @@ function zchFire(code, src){
   r.chaosUsed=r.chaosUsed||{}; r.chaosLog=r.chaosLog||[]; r.chaosUsed[src.k]=true;
   const roster={}; for (const p of Object.values(r.players)){ const k=zchKey(p.zone); if(k&&k!==src.k) roster[k]=1; }
   let hit=Object.keys(roster); if(!ZCH_ALL && hit.length) hit=[hit[Math.floor(Math.random()*hit.length)]];
-  const now=Date.now(); let n=0; r.zshU=r.zshU||{};
-  const blocked=[]; for (const k2 of hit) if (zoneShields(r,code,k2)>0){ r.zshU[k2]=(r.zshU[k2]||0)+1; blocked.push(k2); }
-  const zs=new Set(hit.filter(k2=>!blocked.includes(k2))), bl=new Set(blocked), blkNames=[];
-  for (const p of Object.values(r.players)){ const pk=zchKey(p.zone);
-    if (zs.has(pk)){ if(ZCH_MEGA) megaShuffle(p,r); else softShuffle(p); p.chz={qi:r.curIdx, from:src.label, ts:now}; p.chaosAt=now; n++; }
-    else if (bl.has(pk)){ p.chsb={qi:r.curIdx, from:src.label, ts:now}; if(!blkNames.includes(String(p.zone).trim())) blkNames.push(String(p.zone).trim()); } }
-  if (blocked.length){ const by=blkNames.join(', ');   // bounce: the attacking zone's cards are shuffled
-    for (const p of Object.values(r.players)) if (zchKey(p.zone)===src.k){ if(ZCH_MEGA) megaShuffle(p,r); else softShuffle(p); p.chz={qi:r.curIdx, from:by, ts:now, refl:true}; p.chaosAt=now; } }
-  r.chaosLog.push({k:src.k, from:src.label, qi:r.curIdx, n, z:hit.length, ts:now, blk:blkNames.length?blkNames:undefined}); if(r.chaosLog.length>60) r.chaosLog.shift();
+  const now=Date.now(); let n=0, saved=0; r.pshU=r.pshU||{};
+  const zs=new Set(hit);
+  for (const [nm,p] of Object.entries(r.players)){ if(!zs.has(zchKey(p.zone))) continue;
+    if (playerShields(r,nm)>0){ r.pshU[nm]=(r.pshU[nm]||0)+1; p.chsb={qi:r.curIdx, from:src.label, ts:now}; saved++; continue; }
+    if(ZCH_MEGA) megaShuffle(p,r); else softShuffle(p); p.chz={qi:r.curIdx, from:src.label, ts:now}; p.chaosAt=now; n++; }
+  r.chaosLog.push({k:src.k, from:src.label, qi:r.curIdx, n, z:hit.length, ts:now}); if(r.chaosLog.length>60) r.chaosLog.shift();
   broadcast(code); return n;
 }
 
@@ -1015,6 +1015,7 @@ io.on('connection', (socket) => {
     if (LIFE_KEYS.some(k=>p.lives[k]===cur)) return fail('આ પ્રશ્નમાં એક Life Line વપરાઈ ગઈ છે. એક પ્રશ્નમાં ફક્ત એક.');
     if (life==='streak'){
       if (r.questions.filter((x,i)=>(x.m||1)===3 && !(r.usedIdx||[]).includes(i)).length < STREAK_LEN-1) return fail('Bonus Streak માટે હવે પૂરતા પ્રશ્નો બાકી નથી.');
+      if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Bonus Streak વપરાઈ નથી.');   // answer not on this card: NOT used up
       p.lives.streak = cur; touch(socket,code,name); return cb && cb({ok:true});
     }
     if (life==='recharge'){

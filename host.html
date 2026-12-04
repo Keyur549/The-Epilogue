@@ -2005,7 +2005,7 @@ socket.on('connect', ()=>{ if(state.code) subscribe(); });
 function hostStart(){ socket.emit('host:start',{code:state.code}); }
 
 /* ===== 🕉 Sankalp + 🏛 Zone Pratigya + 🎡 Karm Chakra (Mode ni vachche) ===== */
-const KARMA_GU=[['🌱','આશીર્વાદ','સૌથી ઓછા સાચા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને +4','#16a34a'],['⚖️','ન્યાય','દરેક Player નો એક ખોટા જવાબનો −1 માફ (Mode-1 માં બધાને +1 ભેટ)','#0ea5e9'],['🏃','ઝડપ','Mode માં સૌથી ઝડપી સાચા જવાબ આપનાર Player ને +3','#7c3aed'],['🌪','તોફાન','Mode માં સૌથી વધુ ખોટા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને −2','#64748b'],['🪔','પ્રકાશ','કોઈ પણ 5 Players ને રેન્ડમ +3','#dc2626'],['🔥','અગ્નિ પરીક્ષા','Mode માં સૌથી વધુ સાચા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને −2','#f59e0b']];
+const KARMA_GU=[['🌱','આશીર્વાદ','સૌથી ઓછા સાચા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને +4','#16a34a'],['⚖️','ન્યાય','દરેક Zone ના સૌથી ઓછા માર્ક વાળા 10% Players ને +2 (બરાબરી હોય તો બધાને)','#0ea5e9'],['🏃','ઝડપ','Mode માં સૌથી ઝડપી સાચા જવાબ આપનાર Player ને +3','#7c3aed'],['🌪','તોફાન','Mode માં સૌથી વધુ ખોટા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને −2','#64748b'],['🪔','પ્રકાશ','કોઈ પણ 5 Players ને રેન્ડમ +3','#dc2626'],['🔥','અગ્નિ પરીક્ષા','Mode માં સૌથી વધુ સાચા જવાબ (સરેરાશ) વાળા Zone ના દરેક Player ને −2','#f59e0b']];
 const SANK_OPT=[[4,5,-2],[6,10,-5],[8,15,-7]], PRAT_PCT=60, PRAT_PTS=10, PRAT_PEN=-10;
 function hostIntroSkip(){ try{ const o=document.getElementById('mintro'); if(o) o.remove(); MINTRO.until=0; }catch(e){} socket.emit('host:introDone',{code:state.code}); }
 function hostSankDone(){ socket.emit('host:sankalpDone',{code:state.code}); }

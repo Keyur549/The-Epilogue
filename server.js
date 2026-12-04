@@ -148,6 +148,7 @@ const GEM_PTS=10, STAR_PTS=3, BOMB_EXTRA=-2;   // hidden cells (only matter when
 const SANK_SEC=60;
 const SANK=[4,6,8], SANK_PTS=[5,10,15], SANK_PEN=[-2,-5,-7], PRAT_PCT=0.60, PRAT_PTS=10, PRAT_PEN=-10;
 function modeComplete(room,m){ return room.usedIdx.some(i=>(room.questions[i].m||1)===m) && !room.questions.some((q,i)=>(q.m||1)===m && !room.usedIdx.includes(i)); }
+const NYAY_PCT=10, NYAY_PTS=2;
 const KARMA=['ashirvad','nyay','zadap','toofan','prakash','agni'];   // same order as the host wheel
 function modeStats(room,m){
   const S={}, pos=room.usedIdx;
@@ -156,7 +157,7 @@ function modeStats(room,m){
     for(const [ci,qi] of Object.entries(p.marks||{})){ const q=room.questions[qi]; if(!q||(q.m||1)!==m||!pos.includes(+qi)) continue;
       if(q.a===p.card[+ci]){ cor++; base++; const t=(p.markTs||{})[qi], o=(room.qOpenAt||{})[qi]||(closeTs(room,+qi)-((room.qSec||30)*1000)); if(t){ const d=Math.max(0,t-o); if(fast===null||d<fast) fast=d; } }
       else { wr++; if(m!==1) base--; } }
-    S[n]={cor,wr,base,fast};
+    S[n]={cor,wr,base,fast,ans:cor+wr};
   }
   return S;
 }
@@ -164,7 +165,10 @@ function zoneAgg(room,S){ const Z={}; for(const [n,p] of Object.entries(room.pla
 function karmaFx(room){            // {p:{name:[{m,key,pts}]}, z:{zkey:[{m,key,pts}]}}
   const F={p:{},z:{}}; const addP=(n,o)=>{ (F.p[n]=F.p[n]||[]).push(o); }, addZ=(k,o)=>{ (F.z[k]=F.z[k]||[]).push(o); };
   for(const [ms,K] of Object.entries(room.karma||{})){ const m=+ms, S=modeStats(room,m), Z=zoneAgg(room,S), zs=Object.values(Z);
-    if(K.key==='nyay'){ for(const n of Object.keys(room.players)) addP(n,{m,key:'nyay',pts:(m===1||S[n].wr>0)?1:0}); }
+    if(K.key==='nyay'){   // ⚖️ Nyay: in EVERY Zone the lowest-scoring NYAY_PCT % of the Players (who answered at least once in this Mode) get +NYAY_PTS; equal scores at the cut-off all get it
+      const byZ={}; for(const [n,p] of Object.entries(room.players)){ const k=zkey(p); if(!k||!S[n]||!S[n].ans) continue; (byZ[k]=byZ[k]||[]).push(n); }
+      for(const names of Object.values(byZ)){ names.sort((a,b)=>S[a].base-S[b].base); const cnt=Math.max(1,Math.ceil(names.length*NYAY_PCT/100-1e-9)), cut=S[names[cnt-1]].base;
+        names.filter(n=>S[n].base<=cut).forEach(n=>addP(n,{m,key:'nyay',pts:NYAY_PTS})); } }
     else if(K.key==='zadap'){ let best=null,bn=null; for(const [n,x] of Object.entries(S)) if(x.fast!==null && (best===null||x.fast<best)){ best=x.fast; bn=n; } if(bn) addP(bn,{m,key:'zadap',pts:3,ms:best}); }
     else if(K.key==='prakash'){ for(const n of (K.names||[])) if(room.players[n]) addP(n,{m,key:'prakash',pts:3}); }
     else if(zs.length>=2){

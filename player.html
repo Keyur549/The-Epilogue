@@ -307,7 +307,7 @@ function uiJoinRoom(){
   const keepForm=()=>{ render(); document.getElementById('joinName').value=name; document.getElementById('joinZone').value=zone; document.getElementById('joinAvatar').value=avatar; document.getElementById('joinCode').value=code; try{zoneSync(zone)}catch(e){} };
   const code=document.getElementById('joinCode').value.trim().toUpperCase();
   if(!name){ state.joinErr='તમારું નામ નાખો.'; keepForm(); return; }
-  if(!zone){ state.joinErr='Zone પસંદ કરો (અથવા "અન્ય Zone" માં નામ લખો).'; keepForm(); return; }
+  if(!zone){ state.joinErr='Host એ આપેલા Zone માંથી તમારો Zone પસંદ કરો.'; keepForm(); return; }
   state.profile={name,avatar,zone};
   try{ window.showLogoSplash&&showLogoSplash(name); }catch(e){}
   socket.emit('player:join',{code,name,zone,avatar,clientId:getClientId(),token:(function(){const q=sess(); return q&&q.code===code&&String(q.name||'').trim().toLowerCase()===name.toLowerCase()&&String(q.zone||'').trim().toLowerCase()===zone.toLowerCase()?q.token:undefined;})()},(res)=>{
@@ -372,13 +372,13 @@ socket.on('zlive', d=>{ state.zl=d; if(state.room&&state.room.status==='question
 /* ===== 🕉 Sankalp / 🎡 Karm Chakra / Mode intro as a POP-UP over the card ===== */
 function mstKey(r){ return r.mstage+':'+(r.introAt||r.sankFor||r.karmaSpin||r.chakraFor||''); }
 function mstClose(){ const r=state.room; if(r) state.mstDis=mstKey(r); render(); }
-function mstOverlay(r){ try{ if(!r.mstage||!(r.status==='active'||r.status==='locked')) return ''; const k=mstKey(r); if(state.mstDis===k) return '';
+function mstOverlay(r){ try{ if(!r.mstage||!(r.status==='active'||r.status==='locked')) return ''; const k=mstKey(r); if(state.mstDis===k) return ''; if(r.mstage==='intro'&&document.getElementById('pmi')) return '';
   const p=r.players[state.name]; const picked=(state.sankSelM===r.sankFor&&state.sankSel)||r.mySank; const left=Math.max(0,Math.ceil(((r.sankEnd||0)-Date.now())/1000));
   const canClose=r.mstage!=='intro'&&(r.mstage!=='sankalp'||picked||left<=0);
   return '<div class="mstov"><div class="mstin">'+(canClose?'<button class="mstx" onclick="mstClose()" aria-label="બંધ કરો">✕</button>':'')+mstageHTML(r)+(canClose?'<div style="height:78px"></div>':'')+'</div>'+(canClose?'<div class="mstbar"><button onclick="mstClose()">✕ બંધ કરો · Card જુઓ</button></div>':'')+'</div>'; }catch(e){ return ''; } }
 const KARMA_PL=[['🌱','આશીર્વાદ','સૌથી ઓછા સાચા જવાબ વાળા Zone ને +4'],['⚖️','ન્યાય','દરેક Zone ના સૌથી ઓછા માર્ક વાળા 10% Players ને +2 (બરાબરી હોય તો બધાને)'],['🏃','ઝડપ','Mode ના સૌથી ઝડપી સાચા જવાબ આપનાર ને +3'],['🌪','તોફાન','સૌથી વધુ ખોટા જવાબ વાળા Zone ને −2'],['🪔','પ્રકાશ','કોઈ પણ 5 Players ને રેન્ડમ +3'],['🔥','અગ્નિ પરીક્ષા','સૌથી વધુ સાચા જવાબ વાળા Zone ને −2']];
 const SANK_PL=[[4,5,-2],[6,10,-5],[8,15,-7]], SANK_COL=[['#06b6d4','#2563eb'],['#8b5cf6','#d946ef'],['#f59e0b','#ef4444']];
-setInterval(()=>{ try{ const r=state.room; if(r&&r.mstage==='sankalp'&&r.sankEnd&&Date.now()<r.sankEnd+1200) render(); }catch(e){} },1000);
+setInterval(()=>{ try{ const r=state.room; if(r&&((r.mstage==='sankalp'&&r.sankEnd&&Date.now()<r.sankEnd+1200)||(r.mstage==='intro'&&r.introEnd&&Date.now()<r.introEnd+1200))) render(); }catch(e){} },1000);
 function sankPick(n){ const r=state.room; if(!r||r.mySank||state.sankSelM===r.sankFor&&state.sankSel) return; state.sankSel=n; state.sankSelM=r.sankFor; socket.emit('player:sankalp',{code:state.code,name:state.name,pick:n}); render(); }
 const KSEEN={k:null,t:0};
 function mstageHTML(r){
@@ -466,7 +466,7 @@ function modeEmblem(m,u){
 
 let PMI_KEY;
 setInterval(()=>{ try{ const r=state.room; if(!r) return; const k=(r.mstage==='intro'&&r.introAt)?r.introFor+':'+r.introAt:null;
-  if(PMI_KEY===undefined){ PMI_KEY=k; return; }
+  if(PMI_KEY===undefined){ if(!(k&&r.introAt&&Date.now()-r.introAt<3000)){ PMI_KEY=k; return; } }
   if(k&&k!==PMI_KEY){ PMI_KEY=k; applyMN(r); const m=r.introFor, I=MODE_INFO[m]; if(!I) return; const o=document.getElementById('pmi'); if(o) o.remove();
     const el=document.createElement('div'); el.id='pmi'; el.className='m'+m; el.innerHTML=`<div class="k">MODE</div><div class="n">${m}</div><div class="i">${modeEmblem(m,"pm")}</div><div class="t">${I.gu}</div><div class="e">${I.en}</div>`; document.body.appendChild(el); el.onclick=()=>el.remove(); setTimeout(()=>{ try{el.remove()}catch(e){} },5100); } }catch(e){} },400);
 const MODE_INFO={
@@ -1395,14 +1395,13 @@ setInterval(function(){ try{ var c=state.room&&state.room.colors; ccApplyTheme(c
 
 <script id="up-zones">
 (function(){
-  var DEF=['શક્તિનાથ','ભોલાવ','મંગલદીપ','ઝાડેશ્વર','અંકલેશ્વર'], Z=DEF.slice(), OTHER='__other__', tm=null, last='';
+  var Z=[], OTHER='__other__', tm=null, last='';
   function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
   function canon(v){ v=String(v||'').trim().toLowerCase(); for(var i=0;i<Z.length;i++) if(Z[i].toLowerCase()===v) return Z[i]; return null; }
-  function fill(sel){ sel.innerHTML='<option value="">📍 તમારો Zone પસંદ કરો</option>'+Z.map(function(z){return '<option value="'+esc(z)+'">'+esc(z)+'</option>'}).join('')+'<option value="'+OTHER+'">➕ અન્ય Zone (જાતે લખો)</option>'; }
+  function fill(sel){ sel.innerHTML='<option value="">📍 તમારો Zone પસંદ કરો</option>'+Z.map(function(z){return '<option value="'+esc(z)+'">'+esc(z)+'</option>'}).join(''); }
   window.zoneSync=function(v){ var sel=document.getElementById('joinZoneSel'), inp=document.getElementById('joinZone'); if(!sel||!inp) return; fill(sel); v=String(v==null?inp.value:v).trim();
     var c=canon(v);
     if(c){ sel.value=c; inp.value=c; inp.style.display='none'; }
-    else if(v){ sel.value=OTHER; inp.value=v; inp.style.display=''; }
     else { sel.value=''; inp.value=''; inp.style.display='none'; } };
   function fetchZ(){ var c=document.getElementById('joinCode'); if(!c) return; var code=c.value.trim().toUpperCase(); if(code.length<4||code===last) return; last=code;
     try{ fetch('/api/zones/'+encodeURIComponent(code)).then(function(r){return r.json()}).then(function(j){ if(j&&j.ok&&Array.isArray(j.zones)&&j.zones.length){ Z=j.zones; var inp=document.getElementById('joinZone'); window.zoneSync(inp?inp.value:''); } }).catch(function(){}); }catch(e){} }

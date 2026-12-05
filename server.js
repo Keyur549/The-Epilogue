@@ -943,6 +943,7 @@ io.on('connection', (socket) => {
         cb && cb({ok:true, room: slimFor(r,slimBase(r),tk), yourKey:tk, resumed:true, token:tokFor(r,tk)});
         touchHost(code); return;
       } }
+    { const zl=cleanZones(r.zones), hit=zl.find(z=>norm(z)===norm(zone)); if(!hit){ cb&&cb({ok:false,error:'Zone પસંદ કરો — ફક્ત Host એ આપેલા Zone માંથી.'}); return; } zone=hit; }
     // 1) same device + same name + same zone => reconnecting (refresh / network drop): resume own card
     const mine = clientId && r.clientMap[clientId];
     if(mine && r.players[mine] && norm(r.players[mine].baseName)===norm(name) && norm(r.players[mine].zone)===norm(zone)){

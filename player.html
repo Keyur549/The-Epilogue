@@ -172,6 +172,15 @@ input:focus,select:focus{outline:none;border-color:var(--pl);box-shadow:0 0 0 3p
 .emb-glow{animation:embGlow 2.2s ease-in-out infinite alternate}@keyframes embGlow{from{opacity:.45}to{opacity:1}}
 .emb-tumble{transform-box:fill-box;transform-origin:center;animation:embTumble 3.6s ease-in-out infinite}@keyframes embTumble{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg) translateY(-2px)}}
 @keyframes kwspin{from{transform:rotate(0)}to{transform:rotate(var(--rot))}}@keyframes kwSlow{to{transform:rotate(360deg)}}@keyframes kwGlow{from{opacity:.55;transform:scale(.9)}to{opacity:1;transform:scale(1.08)}}@keyframes kwPop{from{opacity:0;transform:scale(.2) rotate(-30deg)}to{opacity:1;transform:none}}
+
+.mstov{position:fixed;inset:0;z-index:2147482000;background:rgba(5,3,20,.74);display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top,0px)) 12px max(12px,env(safe-area-inset-bottom,0px));overflow:auto;-webkit-overflow-scrolling:touch}
+.mstin{position:relative;width:100%;max-width:440px;max-height:100%;overflow:auto}
+.mstin>.card{margin:0}
+.mstx{position:absolute;top:8px;right:8px;z-index:5;width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#111;font-size:1rem;font-weight:900}
+
+.cell.swpok{outline:2px dashed #6366f1;outline-offset:-3px}
+.cell.swpsel{outline:3px solid #f59e0b;outline-offset:-3px;background:#fef3c7!important}
+.cell.lckd{box-shadow:inset 0 0 0 2px #6366f1}
 </style>
 <style>.cell{overflow-wrap:anywhere;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}</style>
 </head>
@@ -332,7 +341,22 @@ function contBtn(){ try{ if(state.code) return ''; const s=JSON.parse(localStora
 function uiContinue(){ let s=null; try{ s=JSON.parse(localStorage.getItem('quizSessL')||'null'); }catch(e){} if(!s) return;
   socket.emit('player:join',{code:s.code,name:s.name,zone:s.zone,avatar:s.avatar,clientId:getClientId(),token:s.token},res=>{ if(res&&res.ok) applyRes(s,res); else { state.joinErr=(res&&res.error)||'જોડાઈ શકાયું નહિ'; render(); } }); }
 
+/* 🔀 Card Swap (Mode-3) + 🔒 Line Lock (Mode-3) helpers */
+function swapStart(){ state.swapOn=true; state.swapSel=[]; render(); }
+function swapCancel(){ state.swapOn=false; state.swapSel=[]; render(); }
+function swapGo(){ const s=state.swapSel||[]; if(s.length===2) useLife('swap',null,s.slice()); }
+function swapTap(ci){ const r=state.room,p=r&&r.players[state.name]; if(!p||p.marks[ci]!==undefined){ state.pmsg='જે ખાના પર જવાબ દબાવ્યો હોય તે બદલી શકાય નહિ.'; clearTimeout(state.pmsgT); state.pmsgT=setTimeout(()=>{ state.pmsg=''; render(); },2500); render(); return; }
+  const s=state.swapSel||(state.swapSel=[]), k=s.indexOf(ci); if(k>=0) s.splice(k,1); else { if(s.length>=2) s.shift(); s.push(ci); } render(); }
+function lockOpen(){ state.lockOn=true; state.lockSel=null; render(); }
+function lockCancel(){ state.lockOn=false; state.lockSel=null; render(); }
+function lockPick(i){ state.lockSel=i; render(); }
+function lockGo(){ if(state.lockSel!=null) useLife('lock',null,[state.lockSel]); }
+function lockOverlay(r,p){ try{ if(!state.lockOn||r.status!=='question'||curMode(r)!==3) return '';
+  const tiles=LINE_IDX.map(function(L,i){ var on=state.lockSel===i; var g=''; for(var c=0;c<25;c++) g+='<i style="display:block;aspect-ratio:1;border-radius:2px;background:'+(L.indexOf(c)>=0?(on?'#f59e0b':'#6366f1'):'#d1d5db')+'"></i>';
+    return '<button onclick="lockPick('+i+')" style="border:2px solid '+(on?'#f59e0b':'#e5e7eb')+';background:#fff;border-radius:12px;padding:6px;font:inherit;color:#111"><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:2px;width:54px;margin:0 auto 4px">'+g+'</div><small style="font-weight:800">'+LINE_NAMES[i]+'</small></button>'; }).join('');
+  return '<div class="mstov"><div class="mstin"><div class="card" style="text-align:center"><div style="font-size:1.1rem;font-weight:900">🔒 Line Lock</div><div class="muted" style="margin:4px 0 10px">કઈ Line લૉક કરવી છે? આખી Game માટે આ Line ના ખાના Mega Chaos થી ફરશે નહિ. ફક્ત 1 વાર.</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'+tiles+'</div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn" '+(state.lockSel==null?'disabled':'')+' onclick="lockGo()">🔒 લૉક કરો</button><button class="btn ghost" onclick="lockCancel()">રદ કરો</button></div></div></div></div>'; }catch(e){ return ''; } }
 function playerMark(ci){
+  if(state.swapOn){ if(state.room&&state.room.status==='question'&&!state.room.paused){ swapTap(ci); return; } state.swapOn=false; state.swapSel=[]; }
   if(Date.now()<(window.__chLock||0)) return;   /* 🌪 cards are moving: ignore taps for a second */
   socket.emit('player:mark',{code:state.code,name:state.name,ci});
   /* instant feedback: show the tap at once; the server state replaces it a moment later */
@@ -342,6 +366,14 @@ function playerMark(ci){
 socket.on('zlive', d=>{ state.zl=d; if(state.room&&state.room.status==='question') render(); });
 
 /* ===== 🕉 Sankalp + 🏛 Zone Pratigya + 🎡 Karm Chakra ===== */
+
+/* ===== 🕉 Sankalp / 🎡 Karm Chakra / Mode intro as a POP-UP over the card ===== */
+function mstKey(r){ return r.mstage+':'+(r.introAt||r.sankFor||r.karmaSpin||r.chakraFor||''); }
+function mstClose(){ const r=state.room; if(r) state.mstDis=mstKey(r); render(); }
+function mstOverlay(r){ try{ if(!r.mstage||!(r.status==='active'||r.status==='locked')) return ''; const k=mstKey(r); if(state.mstDis===k) return '';
+  const p=r.players[state.name]; const picked=(state.sankSelM===r.sankFor&&state.sankSel)||r.mySank; const left=Math.max(0,Math.ceil(((r.sankEnd||0)-Date.now())/1000));
+  const canClose=r.mstage!=='sankalp'||picked||left<=0;
+  return '<div class="mstov"><div class="mstin">'+(canClose?'<button class="mstx" onclick="mstClose()" aria-label="બંધ કરો">✕</button>':'')+mstageHTML(r)+(canClose?'<button class="btn ghost" style="margin-top:8px;width:100%" onclick="mstClose()">બંધ કરો · Card જુઓ</button>':'')+'</div></div>'; }catch(e){ return ''; } }
 const KARMA_PL=[['🌱','આશીર્વાદ','સૌથી ઓછા સાચા જવાબ વાળા Zone ને +4'],['⚖️','ન્યાય','દરેક Zone ના સૌથી ઓછા માર્ક વાળા 10% Players ને +2 (બરાબરી હોય તો બધાને)'],['🏃','ઝડપ','Mode ના સૌથી ઝડપી સાચા જવાબ આપનાર ને +3'],['🌪','તોફાન','સૌથી વધુ ખોટા જવાબ વાળા Zone ને −2'],['🪔','પ્રકાશ','કોઈ પણ 5 Players ને રેન્ડમ +3'],['🔥','અગ્નિ પરીક્ષા','સૌથી વધુ સાચા જવાબ વાળા Zone ને −2']];
 const SANK_PL=[[4,5,-2],[6,10,-5],[8,15,-7]], SANK_COL=[['#06b6d4','#2563eb'],['#8b5cf6','#d946ef'],['#f59e0b','#ef4444']];
 setInterval(()=>{ try{ const r=state.room; if(r&&r.mstage==='sankalp'&&r.sankEnd&&Date.now()<r.sankEnd+1200) render(); }catch(e){} },1000);
@@ -437,13 +469,13 @@ setInterval(()=>{ try{ const r=state.room; if(!r) return; const k=(r.mstage==='i
 const MODE_INFO={
  1:{ic:'🛡',gu:'સુદર્શન શીલ્ડ મોડ',en:'Sudharsan Shield Mode',rule:'ખોટા જવાબનો (−) નેગેટિવ માર્ક નથી · કોઈ Life Line નથી · ⭐ છુપાયેલા'},
  2:{ic:'✨',gu:'માવતર કૃપા મોડ',en:'Mavtar Krupa Mode',rule:'ખોટા જવાબનો −1 · Life Line: 🤝 Zone Madad, 📣 Zone Pukar · ⭐💣 છુપાયેલા'},
- 3:{ic:'🪙',gu:'દિવ્ય આશીર્વાદ દાવ મોડ',en:'Wager with Divine Blessing Mode',rule:'ખોટા જવાબનો −1 · Life Line: 🔥 Bonus Streak, ➕ Extra Vote, ♻️ Recharge · 💎⭐💣 છુપાયેલા'}};
+ 3:{ic:'🪙',gu:'દિવ્ય આશીર્વાદ દાવ મોડ',en:'Wager with Divine Blessing Mode',rule:'ખોટા જવાબનો −1 · Life Line: 🔥 Bonus Streak, 🔀 Card Swap, 🔒 Line Lock · 💎⭐💣 છુપાયેલા'}};
 function curMode(r){ const q=r.curIdx!=null&&(r.status==='question'||r.status==='locked'||r.status==='revealing'||r.status==='spinning')?r.questions[r.curIdx]:null; return (q&&q.m)||r.mode||1; }
 const MODE_DEF=JSON.parse(JSON.stringify(MODE_INFO));
 function applyMN(r){ try{ const n=(r&&r.modeNames)||{}; [1,2,3].forEach(m=>{ const o=n[m]||{}; MODE_INFO[m].gu=o.gu||MODE_DEF[m].gu; MODE_INFO[m].en=o.en||MODE_DEF[m].en; }); }catch(e){} }
 function modeBannerHTML(r){
   applyMN(r);
-  if(r.mstage&&(r.status==='active'||r.status==='locked')) return mstageHTML(r);
+  if(r.mstage&&(r.status==='active'||r.status==='locked')) return '';   /* shown as a pop-up (mstOverlay) instead */
   if(r.status==='lobby'||r.status==='ended'||r.status==='revealed') return '';
   const m=curMode(r), I=MODE_INFO[m]; const qs=(r.questions||[]); const tot=qs.filter(q=>(q.m||1)===m).length; const done=(r.usedIdx||[]).filter(i=>(qs[i].m||1)===m).length;
   let h=`<div class="mbn m${m}"><span class="mq">${Math.min(done,tot)}/${tot}</span><b>${I.ic} Mode-${m}: ${I.gu}</b><span>${I.en}</span><span>${I.rule}</span></div>`;
@@ -451,11 +483,14 @@ function modeBannerHTML(r){
   return h;
 }
 function modeLegend(){ return `<div class="mleg"><span style="color:#2563eb"><i style="background:#2563eb"></i>Mode-1</span><span style="color:#d97706"><i style="background:#d97706"></i>Mode-2</span><span style="color:#be185d"><i style="background:#be185d"></i>Mode-3</span></div>`; }
-const LIFE_DEFS=[['safety','➕','Extra Vote'],['madad','🤝','Zone Madad'],['pukar','📣','Zone Pukar'],['streak','🔥','Bonus Streak'],['recharge','♻️','Recharge']];
-function useLife(k,target){
+const LIFE_DEFS=[['madad','🤝','Zone Madad'],['pukar','📣','Zone Pukar'],['streak','🔥','Bonus Streak'],['swap','🔀','Card Swap'],['lock','🔒','Line Lock']];
+const LINE_NAMES=['Row 1','Row 2','Row 3','Row 4','Row 5','Column 1','Column 2','Column 3','Column 4','Column 5','Diagonal ↘','Diagonal ↙'];
+const LINE_IDX=(function(){ var L=[],r,c; for(r=0;r<5;r++) L.push([0,1,2,3,4].map(function(c){return r*5+c})); for(c=0;c<5;c++) L.push([0,1,2,3,4].map(function(r){return r*5+c})); L.push([0,6,12,18,24]); L.push([4,8,12,16,20]); return L; })();
+function useLife(k,target,cells){
   state.rcPick=false;
-  const MSG={streak:'🔥 Bonus Streak ચાલુ! આ + આગળના 2 પ્રશ્નના જવાબ બધા સાચા તો +10, એક પણ ખોટો/ખાલી તો −5.',recharge:'♻️ Recharge ચાલુ! હવે Mode-2 ની 🤝 Zone Madad અથવા 📣 Zone Pukar માંથી કોઈ એક (1 વાર) વાપરી શકશો.',safety:'➕ Extra Vote ચાલુ! આ પ્રશ્ન પર તમારા Zone નું Lock થવાનું Limit ઓછું થયું.',madad:'🤝 તમારા Zone ના સૌથી વધુ જવાબ નીચે દેખાય છે.',pukar:'📣 પુકાર મોકલ્યો! Zone ના જેમણે જવાબ આપ્યો છે તે મદદ કરશે. હિંટ આવે ત્યાં સુધી રાહ જુઓ, પછી જવાબ આપો.',double:'🎯 Double Down ચાલુ: આ પ્રશ્નનો ±1 બમણો થશે.'};
-  socket.emit('player:life',{code:state.code,name:state.name,life:k,target:target},(res)=>{
+  const MSG={streak:'🔥 Bonus Streak ચાલુ! આ + આગળના 2 પ્રશ્નના જવાબ બધા સાચા તો +10, એક પણ ખોટો/ખાલી તો −5.',swap:'🔀 બે ખાના બદલાઈ ગયા!',lock:'🔒 Line Lock થઈ ગઈ! આ Line Mega Chaos થી સલામત.',madad:'🤝 Zone Madad ચાલુ!',pukar:'📣 Zone Pukar ચાલુ! સાથીઓની મદદ આવવાની રાહ જુઓ.'};
+  socket.emit('player:life',{code:state.code,name:state.name,life:k,target:target,cells:cells},(res)=>{
+    if(res&&res.ok){ state.swapOn=false; state.swapSel=[]; state.lockOn=false; state.lockSel=null; }
     state.pmsg=(!res||!res.ok)?((res&&res.error)||'Life Line વાપરી શકાઈ નહિ.'):MSG[k];
     clearTimeout(state.pmsgT); state.pmsgT=setTimeout(()=>{ state.pmsg=''; render(); },5000);
     render();
@@ -465,25 +500,27 @@ function pukarHelp(a){ socket.emit('player:pukarHelp',{code:state.code,name:stat
 function stkIn(r,L,qi){ if(qi==null) return false; const me=r.players&&r.players[state.name]; return !!(me&&me.stkQ&&me.stkQ.indexOf(qi)>=0); }
 function lifeHTML(r,p){
   const L=p.lives||{}, cur=r.curIdx, q=(r.status==='question'&&!r.paused), inQ=r.status==='question';
-  const usedHere=['safety','madad','pukar','streak','recharge'].some(k=>L[k]===cur)&&inQ;
+  const usedHere=['madad','pukar','streak','swap','lock'].some(k=>L[k]===cur)&&inQ;
   const m=curMode(r);
   if(m===1||r.modeDone||r.status==='lobby'){ return state.pmsg?`<div class="pmsg">${esc(state.pmsg)}</div>`:''; }
-  const allow=m===2?['madad','pukar']:['safety','streak','recharge'].concat(p.rcOpen?['madad','pukar']:[]);
+  const allow=m===2?['madad','pukar']:['streak','swap','lock'];
   let h=`<div class="pwr">`;
   LIFE_DEFS.filter(d=>allow.includes(d[0])).forEach(([k,ic,lb])=>{
-    const rcFree=(m===3&&p.rcOpen&&(k==='madad'||k==='pukar'));
-    const used=L[k]!=null&&!rcFree, act=(L[k]===cur&&inQ);
+    const used=L[k]!=null, act=(L[k]===cur&&inQ&&k!=='swap'&&k!=='lock');
     let dis=!q||used||usedHere;
     if(k==='pukar'&&markCell(p,cur)!==undefined) dis=true;
     if(k==='streak'&&r.questions.filter((x,i)=>(x.m||1)===3&&!(r.usedIdx||[]).includes(i)).length<2) dis=true;
-    if(k==='recharge'&&(p.rcOpen)) dis=true;
-    h+=`<button class="${act?'act':(used?'used':'')}" ${dis?'disabled':''} onclick="useLife('${k}')"><b>${ic}</b>${lb}${used&&!act?'<br>વપરાયું':(act?'<br>ચાલુ ✔':'')}</button>`;
+    if(k==='swap'&&p.marks&&(25-Object.keys(p.marks).length)<2) dis=true;
+    if(k==='lock'&&p.claims&&p.claims.full&&p.claims.full.valid) dis=true;
+    const oc=k==='swap'?'swapStart()':(k==='lock'?'lockOpen()':`useLife('${k}')`);
+    h+=`<button class="${act?'act':(used?'used':'')}" ${dis?'disabled':''} onclick="${oc}"><b>${ic}</b>${lb}${used&&!act?'<br>વપરાયું':(act?'<br>ચાલુ ✔':'')}</button>`;
   });
   h+=`</div>`;
-  if(m===3&&p.rcOpen) h+=`<div class="cpy">♻️ Recharge તૈયાર: <b>🤝 Zone Madad</b> અથવા <b>📣 Zone Pukar</b> માંથી એક પસંદ કરો (1 વાર).</div>`;
+  if(state.swapOn&&inQ){ const n=(state.swapSel||[]).length; h+=`<div class="cpy">🔀 <b>Card Swap:</b> તમારા Card ના <b>બે ખાલી ખાના</b> (જેના પર જવાબ દબાવ્યો નથી) પર ટચ કરો (${n}/2).<div style="display:flex;gap:8px;margin-top:8px"><button class="btn" ${n===2?'':'disabled'} onclick="swapGo()">✔ બદલો</button><button class="btn ghost" onclick="swapCancel()">રદ કરો</button></div></div>`; }
+  if(L.lock!=null&&p.lockLine!=null) h+=`<div class="cpy">🔒 તમારી <b>${LINE_NAMES[p.lockLine]}</b> Line લૉક છે — Mega Chaos આ Line ના ખાના ફેરવશે નહિ.</div>`;
   if(inQ){
     const z=state.zl;
-    if(p.zone&&z&&z.qi===cur) h+=z.pct!=null?`<div class="zlive">👥 તમારા Zone ના <b>${z.pct}%</b> Players એ આ પ્રશ્ન સાચો આપ્યો છે <span>(${z.c}/${z.n})</span><div class="zbar"><i style="width:${z.pct}%"></i></div><small>ઓછું % હોય તો 🤝 Madad / ➕ Extra Vote વિચારો</small></div>`:`<div class="zlive">👥 Zone નું live % — ઓછામાં ઓછા 3 active Players જવાબ આપે પછી દેખાશે</div>`;
+    if(p.zone&&z&&z.qi===cur) h+=z.pct!=null?`<div class="zlive">👥 તમારા Zone ના <b>${z.pct}%</b> Players એ આ પ્રશ્ન સાચો આપ્યો છે <span>(${z.c}/${z.n})</span><div class="zbar"><i style="width:${z.pct}%"></i></div><small>ઓછું % હોય તો 🤝 Madad વિચારો</small></div>`:`<div class="zlive">👥 Zone નું live % — ઓછામાં ઓછા 3 active Players જવાબ આપે પછી દેખાશે</div>`;
     { const me=r.players&&r.players[state.name]; if(L.streak!=null&&me&&me.stkDone!=null&&me.stkDone<3) h+=`<div class="cpy">🔥 Bonus Streak ચાલુ: પ્રશ્ન <b>${me.stkDone}/3</b> (જેનો જવાબ તમારા Card માં હોય તે જ ગણાય) — બધા સાચા તો <b>+10</b>, નહિ તો <b>−5</b>.</div>`; }
     if(p._md&&p._md.qi===cur) h+=`<div class="cpy">🤝 તમારા Zone ના ${p._md.n} Players માંથી:`+p._md.list.map(x=>`<div>${esc(x.text)}<i>${x.pct}%</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ ભીડ ખોટી પણ હોઈ શકે.</div></div>`;
     if(L.pukar===cur){ const pk=(p._pk&&p._pk.qi===cur)?p._pk:{list:[],n:0}; h+=`<div class="cpy">📣 Zone Pukar ચાલુ — ${pk.n}/5 સાથીઓએ મદદ કરી`+(pk.list.length?pk.list.map(x=>`<div>${esc(x.text)}<i>${x.c} સાથી</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ હિંટ છે, ગેરંટી નથી. અંતિમ જવાબ તમારો.</div>`:'<div style="font-weight:600;font-size:.8rem;margin-top:4px">⏳ મદદ આવવાની રાહ જુઓ…</div>')+`</div>`; }
@@ -518,7 +555,7 @@ function playerResults(pname){ const p=state.room.players[pname]; return (p&&p.r
 const FXI={gem:'💎',star:'⭐',bomb:'💣'};
 function cardTags(r,p,res,qi){
   const L=p.lives||{}, t=[]; const ci=markCell(p,qi);
-  if(L.safety===qi) t.push('➕'); if(L.madad===qi) t.push('🤝'); if(L.pukar===qi) t.push('📣'); if(stkIn(r,L,qi)) t.push('🔥'); if(L.recharge===qi) t.push('♻️');
+  if(L.madad===qi) t.push('🤝'); if(L.pukar===qi) t.push('📣'); if(stkIn(r,L,qi)) t.push('🔥'); if(L.swap===qi) t.push('🔀'); if(L.lock===qi) t.push('🔒');
   const mq=(res.mysteryQs||[]).find(x=>x.qi===qi); if(mq) t.push('🎁+'+mq.pts);
   if(ci!==undefined){ if(res.fx[ci]&&(res.cellState[ci]==='green'||res.fx[ci]==='bomb'&&res.cellState[ci]==='red')) t.push(FXI[res.fx[ci]]); t.push('<b>'+(res.pts[ci]>0?'+':'')+res.pts[ci]+'</b>'); }
   return t.join(' ');
@@ -713,7 +750,7 @@ function reportHtmlMine(){
   const rows=r.usedIdx.map(qi=>{ const ci=revMap[qi]; const given=ci!==undefined?p.card[ci]:'—'; const ok=ci!==undefined&&r.questions[qi].a===given; const none=ci===undefined;
     return `<tr class="${none?'n':(ok?'g':'b')}"><td>${qi+1}</td><td>${esc(r.questions[qi].q)}</td><td>${esc(given)}</td><td>${ok||none?'—':esc(r.questions[qi].a)}</td><td class="ic">${none?'—':(ok?'✅':'❌')}</td><td class="ic">${cardTags(r,p,res,qi)}</td></tr>`; }).join('');
   const cells=Array.from({length:25},(_,i)=>{ const st=res.cellState[i]; const f=res.fx[i]; const qn=p.marks[i]; return `<div class="c ${st}">${qn!==undefined?'<i class="qb">Q'+(qn+1)+'</i>':''}${esc(p.card[i])}${f?`<em>${FXI[f]}${res.pts[i]?(res.pts[i]>0?' +':' ')+res.pts[i]:''}</em>`:(res.pts[i]?`<em>${res.pts[i]>0?'+':''}${res.pts[i]}</em>`:'')}</div>`; }).join('');
-  const lifeNames={safety:'➕ Extra Vote',madad:'🤝 Zone Madad',pukar:'📣 Zone Pukar',streak:'🔥 Bonus Streak'};
+  const lifeNames={madad:'🤝 Zone Madad',pukar:'📣 Zone Pukar',streak:'🔥 Bonus Streak',swap:'🔀 Card Swap',lock:'🔒 Line Lock'};
   const lifeUsed=Object.keys(lifeNames).map(k=>L[k]!=null?`${lifeNames[k]} (Q${L[k]+1})`:`<s>${lifeNames[k]}</s>`).join(' · ');
   const claims=Object.keys(p.claims||{}).map(k=>{ const c=p.claims[k]; return `${k==='full'?'Full House':k.replace('line','')+' Line'}: ${c.valid===true?'✅':'❌'} ${fmtTime(c.ts)}`; }).join(' · ')||'કોઈ Claim નહિ';
   const zbox=mz?`<div class="zb"><b>🎴 Zone ${esc(p.zone)}</b> — ✅ ${mz.okCells}/25 ખાનાં · 📏 ${mz.lines} Line${mz.full?' · 🏠 Full House':''} · Zone Bonus <b>+${mz.bonus}</b> · Zone Rank #${mz.rank}/${res.zones||''}${mz.fhTs?' · Full House '+fmtTime(mz.fhTs):''}</div>`:'';
@@ -1066,7 +1103,7 @@ function render0(){
   if(!state.room){ el.innerHTML='<div class="card">Loading…</div>'; return; }
   const r=state.room, p=r.players[state.name];
   if(!p){ el.innerHTML='<div class="card">Card તૈયાર થઈ રહ્યું છે… (થોડી સેકન્ડ, આપોઆપ ફરી જોડાઈ રહ્યા છીએ)</div>'; autoRejoin(); return; }
-  let body=profileHdr(r,p)+modeBannerHTML(r)+zoneBattleHTML(r,p)+(typeof certBtn==='function'?certBtn(r):'');
+  let body=profileHdr(r,p)+modeBannerHTML(r)+(typeof certBtn==='function'?certBtn(r):'');
   if(p.zone&&(r.zoneCard||r.myZone)){ const zs=zcStat(r,p); body+=`<button class="zbtn" onclick="zcToggle()"><span>🎴 Zone Card — ${esc(p.zone)}</span><span>🔒 ${zs.locked} · 📏 ${zs.lines} Line</span></button>`; }
   if(r.status==='revealed') body+=winnerBannerHTML(r)||`<div class="card muted">Host winners reveal કરવાના શરૂ કરે એની રાહ જુઓ…</div>`;
   if((r.status==='lobby'||r.status==='active')&&!r.modeDone&&!r.mstage) body+=`<div class="card">Host ની રાહ જુઓ…<div style="margin-top:8px"><button class="btn ghost" onclick="pracOpen()">🧪 Practice કરો (5 નકલી પ્રશ્ન)</button></div></div>`;
@@ -1080,7 +1117,6 @@ function render0(){
     <div class="muted">તમારા card માં જવાબ શોધીને click કરો.</div></div>`;
   }
   if(['question','locked','spinning','revealing','active'].includes(r.status)) { const lh=lifeHTML(r,p); if(lh) body+=`<div class="card">${lh}</div>`; }
-  { const zh=zchHTML(r,p); if(zh) body+=`<div class="card">${zh}</div>`; }
   if(r.status==='locked'&&!r.mstage) body+=`<div class="card muted">⏱ સમય પૂરો — next question ની રાહ જુઓ.</div>`;
   if(r.status==='ended') body+=`<div class="card muted">Game પૂરી — results ની રાહ જુઓ.</div>`;
 
@@ -1106,11 +1142,14 @@ function render0(){
       if(f) extra+=`<span class="fx${hit?' hit':''}">${FXI[f]}</span>`;
       if(res.cellState[i]==='green'||res.cellState[i]==='red') extra+=`<span class="pt ${res.pts[i]>0?'p':'m'}">${res.pts[i]>0?'+':''}${res.pts[i]}</span>`;
     } else if(p.marks[i]!==undefined){ cls+=' marked'; extra+=`<span class="lk">🔒</span>`; }
+    if(state.swapOn&&(state.swapSel||[]).indexOf(i)>=0) cls+=' swpsel'; else if(state.swapOn&&p.marks[i]===undefined) cls+=' swpok';
+    if(p.lockLine!=null&&LINE_IDX[p.lockLine].indexOf(i)>=0) cls+=' lckd';
     const badge=p.marks[i]!==undefined?`<span class="badge">Q${p.marks[i]+1}${stkIn(r,L,p.marks[i])?' 🔥':''}</span>`:'';
     const ltag=LT[i]?`<span class="ln">${LT[i].map(n=>'L'+n).join('·')}</span>`:'';
     body+=`<div class="${cls}" onclick="playerMark(${i})">${badge}${ltag}${extra}${esc(p.card[i])}</div>`;
   }
   body+=`</div>${rev?'':'<div class="muted" style="text-align:center">🔒 જવાબ સાચો છે કે ખોટો, અને 💎⭐💣 છુપાયેલાં ખાનાં — બધું <b>Reveal</b> પર જ ખૂલશે.</div>'}</div>`;
+  { const zh=zchHTML(r,p); if(zh) body+=`<div class="card">${zh}</div>`; }   /* Mega Chaos block sits BELOW the card so the card is not pushed down */
   if(!rev){
     const lines=markedLines(state.name);
     const opts=[['line1','1 Line',1],['line2','2 Line',2],['line3','3 Line',3],['line4','4 Line',4],['line5','5 Line',5],['full','Full House',5]];
@@ -1170,6 +1209,7 @@ function render0(){
     }
   }
   body+=zcOverlay(r,p);
+  body+=mstOverlay(r)+lockOverlay(r,p);
   if(prevKeep===body){ el.__last=body; return; }   // same HTML: do not rebuild (rebuilding restarts animations = flicker/fade)
   el.__last=body;
   el.innerHTML=body;

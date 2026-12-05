@@ -137,7 +137,7 @@ function randCode(){ const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s='GYAN'; f
 const rooms = {}; // code -> room object
 
 // ---------- Epilogue: hidden cells, Life Lines, Zone card ----------
-const LIFE_KEYS = ['safety','madad','pukar','streak','recharge'];
+const LIFE_KEYS = ['madad','pukar','streak','swap','lock'];   // Mode-2: madad, pukar · Mode-3: streak, swap, lock
 const PUKAR_MAX = 5;   // Zone Pukar: first 5 zone-mates (who already answered) may help
 // 🎁 Mystery Questions (secret until Reveal) and 🗳 Zone Vote questions
 const MYSTERY_N = 3, VOTE_N = 2, VOTE_PTS = 3;
@@ -268,9 +268,8 @@ function zoneCompute(r, full){
       const q = r.questions[qi]; if (!q || q.a===undefined) continue;
       const act = z.names.filter(n=>first[n]<=pos[qi]).length;       // active AT that question, so a lock never changes later
       let safe=false; const cnt={};
-      // ➕ Extra Vote (key 'safety'): the Player who used it counts as 2 votes for his own answer on THAT question. Max +1 per Zone per question (never stacks).
       for (const n of z.names){ const p=r.players[n]; const ci=inv[n][qi]; if(ci!==undefined){ const t=p.card[ci]; cnt[t]=(cnt[t]||0)+1;
-          if (!safe && p.lives && (p.lives.safety===qi || (p.lifeOld && p.lifeOld.safety && p.lifeOld.safety.includes(qi)))){ cnt[t]++; safe=true; } } }
+          } }
       const need = zoneNeed(r, act, false); const ts = closeTs(r, qi); let any=false;
       for (const [t,c] of Object.entries(cnt).sort((a,b)=>b[1]-a[1])){
         if (act<=0 || c<need) continue;
@@ -361,7 +360,7 @@ function computeAll(r){
     for (const p of Object.values(r.players)){ const ci=markCell(p,qi); if(ci===undefined) none++; else if(p.card[ci]===q.a) c++; else w++; }
     return {qi, m:q.m||1, correct:c, wrong:w, none, pct: Math.round(c*100/Math.max(1,c+w+none))};
   });
-  const LS = {safety:0,madad:0,pukar:0,streak:0,recharge:0};
+  const LS = {madad:0,pukar:0,streak:0,swap:0,lock:0};
   for (const p of Object.values(r.players)) for (const k of LIFE_KEYS) LS[k] += ((p.lives && p.lives[k]!=null)?1:0) + ((p.lifeOld&&p.lifeOld[k])?p.lifeOld[k].length:0);
   r.lifeStats = LS;
   const HS = {gemHit:0, gemTotal:0, starHit:0, starTotal:0, bombHit:0, bombTotal:0};
@@ -534,7 +533,9 @@ function softShuffle(p){
 // 💥 Mega: the cards are re-dealt (answer + mode + hidden item + the mark sitting on it). A line the player has already CLAIMED (valid claim) is FROZEN: those cells never move.
 // Everything else (unfinished lines, unclaimed lines, empty cells) is shuffled, using a permutation that leaves no OTHER row / column / diagonal completely marked,
 // so building lines break and shuffle luck can never hand anybody a new line.
-function frozenOf(p, r){
+// 🔒 Line Lock (Mode-3 Life Line): the Player's locked row/column/diagonal is frozen exactly like a claimed line (its cells never move in a Mega Chaos)
+function frozenOf(p, r){ const F=frozenBase(p,r), L=(p.lockLine!=null)?LINES[p.lockLine]:null; if(!L) return F; const cells=new Set(F.cells); L.forEach(i=>cells.add(i)); return {cells, lines: F.lines.includes(L)?F.lines:F.lines.concat([L])}; }
+function frozenBase(p, r){
   const cl=p.claims||{}; const all=[...Array(25).keys()];
   if(cl.full && cl.full.valid) return {cells:new Set(all), lines:LINES.slice()};
   let k=0; for(let n=1;n<=5;n++) if(cl['line'+n] && cl['line'+n].valid) k=n;
@@ -743,7 +744,7 @@ io.on('connection', (socket) => {
     for (const p of Object.values(r.players)){
       for (const ci of Object.keys(p.marks)) if (p.marks[ci]===idx) delete p.marks[ci];
       if (p.markTs) delete p.markTs[idx];
-      if (p.lives) for (const k of LIFE_KEYS) if (p.lives[k]===idx){ delete p.lives[k]; }
+      if (p.lives) for (const k of LIFE_KEYS) if (p.lives[k]===idx){ delete p.lives[k]; if(k==='lock') delete p.lockLine; }
       if (p._ak && p._ak.qi===idx) delete p._ak; if (p._md && p._md.qi===idx) delete p._md; if (p._pk && p._pk.qi===idx) delete p._pk; if (r.pukar) for (const k of Object.keys(r.pukar)) if (r.pukar[k].qi===idx) delete r.pukar[k]; if (p._f && p._f.qi===idx) delete p._f;
     }
     if (r.qClosedAt) delete r.qClosedAt[idx];
@@ -1000,7 +1001,7 @@ io.on('connection', (socket) => {
   });
 
   // ---- 5 Life Lines (each once per game; one per question, 🔄 Change Answer is exempt) ----
-  socket.on('player:life', ({code,name,life,target}, cb) => {
+  socket.on('player:life', ({code,name,life,target,cells}, cb) => {
     seen(code,name);
     const r = rooms[code]; const fail = m => cb && cb({ok:false,error:m});
     if(!r || r.status!=='question' || r.paused) return fail('હમણાં Life Line વાપરી શકાય નહિ.');
@@ -1011,33 +1012,40 @@ io.on('connection', (socket) => {
     const cur = r.curIdx, q = r.questions[cur]; const qm = (q&&q.m)||1;
     if (qm===1) return fail('🛡 Mode-1 માં કોઈ Life Line નથી.');
     if (qm===2 && !['madad','pukar'].includes(life)) return fail('Mode-2 માં ફક્ત 🤝 Zone Madad અને 📣 Zone Pukar વાપરી શકાય.');
-    if (qm===3 && ['madad','pukar'].includes(life)){
-      // Mode-3: Madad / Pukar only after ♻️ Recharge (one of the two Mode-2 lines, once per Recharge)
-      if (!p.rcOpen) return fail('Mode-3 માં 🤝/📣 વાપરવા માટે પહેલા ♻️ Recharge વાપરો.');
-    }
-    if (p.lives[life]!=null && !(qm===3 && p.rcOpen && ['madad','pukar'].includes(life))) return fail('આ Life Line તમે પહેલેથી વાપરી લીધી છે.');
+    if (qm===3 && !['streak','swap','lock'].includes(life)) return fail('Mode-3 માં ફક્ત 🔥 Bonus Streak, 🔀 Card Swap અને 🔒 Line Lock વાપરી શકાય.');
+    if (p.lives[life]!=null) return fail('આ Life Line તમે પહેલેથી વાપરી લીધી છે.');
     if (LIFE_KEYS.some(k=>p.lives[k]===cur)) return fail('આ પ્રશ્નમાં એક Life Line વપરાઈ ગઈ છે. એક પ્રશ્નમાં ફક્ત એક.');
     if (life==='streak'){
       if (r.questions.filter((x,i)=>(x.m||1)===3 && !(r.usedIdx||[]).includes(i)).length < STREAK_LEN-1) return fail('Bonus Streak માટે હવે પૂરતા પ્રશ્નો બાકી નથી.');
       if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Bonus Streak વપરાઈ નથી.');   // answer not on this card: NOT used up
       p.lives.streak = cur; touch(socket,code,name); return cb && cb({ok:true});
     }
-    if (life==='recharge'){
-      if (p.rcOpen) return fail('♻️ Recharge ની એક Life Line હજી વાપરી નથી.');
-      p.lives.recharge = cur; p.rcOpen = true; touch(socket,code,name); return cb && cb({ok:true, rc:'open'});
+    if (life==='swap'){   // 🔀 Card Swap: two cells of the Player's own card that are NOT marked yet change places (answer + mode + hidden item travel together). Once per game.
+      const [i,j] = (Array.isArray(cells)?cells:[]).map(Number);
+      if (!Number.isInteger(i)||!Number.isInteger(j)||i<0||j<0||i>24||j>24||i===j) return fail('બે અલગ ખાના પસંદ કરો.');
+      if (p.marks[i]!==undefined || p.marks[j]!==undefined) return fail('જે ખાના પર જવાબ દબાવ્યો હોય તે ખાના બદલી શકાય નહિ. ખાલી ખાના પસંદ કરો.');
+      [p.card[i],p.card[j]]=[p.card[j],p.card[i]]; if(p.cm) [p.cm[i],p.cm[j]]=[p.cm[j],p.cm[i]]; if(p.hid) [p.hid[i],p.hid[j]]=[p.hid[j],p.hid[i]];
+      p.lives.swap = cur; touch(socket,code,name); return cb && cb({ok:true});
+    }
+    if (life==='lock'){   // 🔒 Line Lock: one row / column / diagonal is frozen for the rest of the game, so a Mega Chaos never moves its cells. Once per game.
+      const li = Number((Array.isArray(cells)?cells:[])[0]);
+      if (!Number.isInteger(li)||li<0||li>=LINES.length) return fail('કોઈ Line પસંદ કરો.');
+      const cl=p.claims||{}; if (cl.full && cl.full.valid) return fail('Full House Claim થઈ ગયું છે, બધી Line પહેલેથી સલામત છે.');
+      p.lockLine = li; p.lives.lock = cur; touch(socket,code,name); return cb && cb({ok:true});
     }
     const zk = zkey(p);
     if (life==='pukar'){
       if (!zk) return fail('Zone વગર Zone Pukar ન વપરાય.');
+      if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Life Line વપરાઈ નથી.');   // answer not on this card: NOT used up
       if (markCell(p,cur)!==undefined) return fail('જવાબ આપી દીધા પછી Zone Pukar કામનો નથી. પહેલા Pukar કરો, પછી જવાબ આપો.');
       if (!Object.values(r.players).some(o=>o!==p && zkey(o)===zk)) return fail('તમારા Zone માં બીજું કોઈ નથી.');
-      if (qm===3){ rcTake(p,'pukar'); }
       p.lives.pukar = cur; p._pk = {qi:cur, list:[], n:0};
       r.pukar = r.pukar||{}; r.pukar[name+'|'+cur] = {asker:name, zk, qi:cur, helpers:{}};
       broadcast(code); return cb && cb({ok:true});
     }
     if (life==='madad'){
       if (!zk) return fail('Zone વગર Zone Madad ન વપરાય.');
+      if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Life Line વપરાઈ નથી.');   // answer not on this card: NOT used up
       const cnt = {}; let tot = 0;
       for (const [n,o] of Object.entries(r.players)){
         if (n===name || zkey(o)!==zk) continue; const ci = markCell(o,cur); if (ci===undefined) continue;
@@ -1045,11 +1053,9 @@ io.on('connection', (socket) => {
       }
       if (tot<ZM_MIN) return fail('તમારા Zone માંથી હજી ફક્ત '+tot+' Players એ જવાબ આપ્યો છે. 🤝 Madad માટે ઓછામાં ઓછા '+ZM_MIN+' જોઈએ. Life Line વપરાઈ નથી, થોડી વાર પછી ફરી પ્રયત્ન કરો.');
       const list = Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t,c])=>({text:t, pct:Math.round(c*100/tot)}));
-      if (qm===3){ rcTake(p,'madad'); }
       p.lives.madad = cur; p._md = {qi:cur, list, n:tot};
       touch(socket,code,name); return cb && cb({ok:true, md:p._md});
     }
-    if (life==='safety'){ p.lives.safety = cur; touch(socket,code,name); return cb && cb({ok:true}); }   // ➕ Extra Vote: +1 vote for the Zone's count on THIS question (max +1 per Zone)
     if (!answerOnCard(r,p,cur)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી. Life Line વપરાઈ નથી.');
   });
 

@@ -363,7 +363,7 @@ function playerMark(ci){
   socket.emit('player:mark',{code:state.code,name:state.name,ci});
   /* instant feedback: show the tap at once; the server state replaces it a moment later */
   try{ var r=state.room,p=r&&r.players&&r.players[state.name];
-    if(r&&p&&p.marks&&r.status==='question'&&!r.paused&&p.marks[ci]===undefined&&!Object.keys(p.marks).some(function(k){return p.marks[k]===r.curIdx;})){ p.marks[ci]=r.curIdx; render(); } }catch(e){}
+    if(r&&p&&p.marks&&r.status==='question'&&!r.paused&&p.marks[ci]===undefined&&(function(){var n=Object.keys(p.marks).filter(function(k){return p.marks[k]===r.curIdx;}).length; return n===0||(n===1&&p.lives&&p.lives.dbl===r.curIdx);})()){ p.marks[ci]=r.curIdx; render(); } }catch(e){}
 }
 socket.on('zlive', d=>{ state.zl=d; if(state.room&&state.room.status==='question') render(); });
 
@@ -486,12 +486,12 @@ function modeBannerHTML(r){
   return h;
 }
 function modeLegend(){ return `<div class="mleg"><span style="color:#2563eb"><i style="background:#2563eb"></i>Mode-1</span><span style="color:#d97706"><i style="background:#d97706"></i>Mode-2</span><span style="color:#be185d"><i style="background:#be185d"></i>Mode-3</span></div>`; }
-const LIFE_DEFS=[['madad','🤝','Zone Madad'],['pukar','📣','Zone Pukar'],['streak','🔥','Bonus Streak'],['swap','🔀','Card Swap'],['lock','🔒','Line Lock']];
+const LIFE_DEFS=[['madad','🤝','Zone Madad'],['pukar','📣','Zone Pukar'],['dbl','✌️','Double Mark'],['streak','🔥','Bonus Streak'],['swap','🔀','Card Swap'],['lock','🔒','Line Lock']];
 const LINE_NAMES=['Row 1','Row 2','Row 3','Row 4','Row 5','Column 1','Column 2','Column 3','Column 4','Column 5','Diagonal ↘','Diagonal ↙'];
 const LINE_IDX=(function(){ var L=[],r,c; for(r=0;r<5;r++) L.push([0,1,2,3,4].map(function(c){return r*5+c})); for(c=0;c<5;c++) L.push([0,1,2,3,4].map(function(r){return r*5+c})); L.push([0,6,12,18,24]); L.push([4,8,12,16,20]); return L; })();
 function useLife(k,target,cells){
   state.rcPick=false;
-  const MSG={streak:'🔥 Bonus Streak ચાલુ! આ + આગળના 2 પ્રશ્નના જવાબ બધા સાચા તો +10, એક પણ ખોટો/ખાલી તો −5.',swap:'🔀 બે ખાના બદલાઈ ગયા!',lock:'🔒 Line Lock થઈ ગઈ! આ Line Mega Chaos થી સલામત.',madad:'🤝 Zone Madad ચાલુ!',pukar:'📣 Zone Pukar ચાલુ! સાથીઓની મદદ આવવાની રાહ જુઓ.'};
+  const MSG={streak:'🔥 Bonus Streak ચાલુ! આ + આગળના 2 પ્રશ્નના જવાબ બધા સાચા તો +10, એક પણ ખોટો/ખાલી તો −5.',swap:'🔀 બે ખાના બદલાઈ ગયા!',lock:'🔒 Line Lock થઈ ગઈ! આ Line Mega Chaos થી સલામત.',dbl:'✌️ Double Mark ચાલુ! આ પ્રશ્ન માટે બે ખાના દબાવો — એક સાચું હોય તો બીજું ખોટું હોય તો પણ નુકસાન નહિ.',madad:'🤝 Zone Madad ચાલુ!',pukar:'📣 Zone Pukar ચાલુ! સાથીઓની મદદ આવવાની રાહ જુઓ.'};
   socket.emit('player:life',{code:state.code,name:state.name,life:k,target:target,cells:cells},(res)=>{
     if(res&&res.ok){ state.swapOn=false; state.swapSel=[]; state.lockOn=false; state.lockSel=null; }
     state.pmsg=(!res||!res.ok)?((res&&res.error)||'Life Line વાપરી શકાઈ નહિ.'):MSG[k];
@@ -503,15 +503,16 @@ function pukarHelp(a){ socket.emit('player:pukarHelp',{code:state.code,name:stat
 function stkIn(r,L,qi){ if(qi==null) return false; const me=r.players&&r.players[state.name]; return !!(me&&me.stkQ&&me.stkQ.indexOf(qi)>=0); }
 function lifeHTML(r,p){
   const L=p.lives||{}, cur=r.curIdx, q=(r.status==='question'&&!r.paused), inQ=r.status==='question';
-  const usedHere=['madad','pukar','streak','swap','lock'].some(k=>L[k]===cur)&&inQ;
+  const usedHere=['madad','pukar','dbl','streak','swap','lock'].some(k=>L[k]===cur)&&inQ;
   const m=curMode(r);
   if(m===1||r.modeDone||r.status==='lobby'){ return state.pmsg?`<div class="pmsg">${esc(state.pmsg)}</div>`:''; }
-  const allow=m===2?['madad','pukar']:['streak','swap','lock'];
+  const allow=m===2?['madad','pukar','dbl']:['streak','swap','lock'];
   let h=`<div class="pwr">`;
   LIFE_DEFS.filter(d=>allow.includes(d[0])).forEach(([k,ic,lb])=>{
     const used=L[k]!=null, act=(L[k]===cur&&inQ&&k!=='swap'&&k!=='lock');
     let dis=!q||used||usedHere;
     if(k==='pukar'&&markCell(p,cur)!==undefined) dis=true;
+    if(k==='dbl'&&(25-Object.keys(p.marks||{}).length)<2) dis=true;
     if(k==='streak'&&r.questions.filter((x,i)=>(x.m||1)===3&&!(r.usedIdx||[]).includes(i)).length<2) dis=true;
     if(k==='swap'&&p.marks&&(25-Object.keys(p.marks).length)<2) dis=true;
     if(k==='lock'&&p.claims&&p.claims.full&&p.claims.full.valid) dis=true;
@@ -525,6 +526,7 @@ function lifeHTML(r,p){
     const z=state.zl;
     if(p.zone&&z&&z.qi===cur) h+=z.pct!=null?`<div class="zlive">👥 તમારા Zone ના <b>${z.pct}%</b> Players એ આ પ્રશ્ન સાચો આપ્યો છે <span>(${z.c}/${z.n})</span><div class="zbar"><i style="width:${z.pct}%"></i></div><small>ઓછું % હોય તો 🤝 Madad વિચારો</small></div>`:`<div class="zlive">👥 Zone નું live % — ઓછામાં ઓછા 3 active Players જવાબ આપે પછી દેખાશે</div>`;
     { const me=r.players&&r.players[state.name]; if(L.streak!=null&&me&&me.stkDone!=null&&me.stkDone<3) h+=`<div class="cpy">🔥 Bonus Streak ચાલુ: પ્રશ્ન <b>${me.stkDone}/3</b> (જેનો જવાબ તમારા Card માં હોય તે જ ગણાય) — બધા સાચા તો <b>+10</b>, નહિ તો <b>−5</b>.</div>`; }
+    if(L.dbl===cur){ const n=Object.keys(p.marks||{}).filter(function(k){return p.marks[k]===cur;}).length; h+=`<div class="cpy">✌️ <b>Double Mark ચાલુ</b> — ${n>=2?'બંને ખાના દબાવાઈ ગયા.':(n===1?'હવે <b>બીજું ખાનું</b> દબાવો (વૈકલ્પિક).':'<b>બે ખાના</b> દબાવો.')} એક સાચું તો +1 (બીજું ખોટું હોય તો 0, નુકસાન નહિ). બંને ખોટા તો ફક્ત એક નો −1.</div>`; }
     if(p._md&&p._md.qi===cur) h+=`<div class="cpy">🤝 તમારા Zone ના ${p._md.n} Players માંથી:`+p._md.list.map(x=>`<div>${esc(x.text)}<i>${x.pct}%</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ ભીડ ખોટી પણ હોઈ શકે.</div></div>`;
     if(L.pukar===cur){ const pk=(p._pk&&p._pk.qi===cur)?p._pk:{list:[],n:0}; h+=`<div class="cpy">📣 Zone Pukar ચાલુ — ${pk.n}/5 સાથીઓએ મદદ કરી`+(pk.list.length?pk.list.map(x=>`<div>${esc(x.text)}<i>${x.c} સાથી</i></div>`).join('')+`<div style="font-weight:600;font-size:.78rem;margin-top:4px">⚠️ હિંટ છે, ગેરંટી નથી. અંતિમ જવાબ તમારો.</div>`:'<div style="font-weight:600;font-size:.8rem;margin-top:4px">⏳ મદદ આવવાની રાહ જુઓ…</div>')+`</div>`; }
     (r.pukarAsks||[]).forEach(a=>{ h+=`<div class="cpy" style="background:linear-gradient(135deg,#ede9fe,#fce7f3)">📣 <b>${esc(a.asker)}</b> ને મદદ જોઈએ છે `+(a.helped?'<br>✅ તમે મદદ કરી (+1, જવાબ સાચો હોય તો +2)':(a.left>0?`<br><button class="btn" style="margin-top:6px" onclick="pukarHelp(this.dataset.a)" data-a="${esc(a.asker)}">🤝 મદદ કરો</button> <small>(${a.left} સીટ બાકી · +1, સાચો જવાબ હોય તો +2)</small>`:'<br>મદદ પૂરી થઈ ગઈ.'))+`</div>`; });
@@ -555,7 +557,7 @@ function qBanner(r){ const q=(r.questions&&r.questions[r.curIdx])||{}; let h='';
   if(r.voteNow) h+='<div class="card" style="border:3px solid #7c3aed;text-align:center"><b>🗳 ZONE VOTE!</b><br>તમારા Zone ના <b>બહુમતી જવાબ</b> ને Zone નો જવાબ ગણાશે — સાચો હોય તો Zone ને <b style="color:#16a34a">+3 Bonus</b>. સાથે મળીને નક્કી કરો!</div>';
   if(q.img) h+='<div class="pmsg">📸 PHOTO ROUND</div>'; if(q.aud) h+='<div class="pmsg">🎵 AUDIO ROUND — નીચે ▶ દબાવો</div>'; return h; }
 function playerResults(pname){ const p=state.room.players[pname]; return (p&&p.res)||EMPTY_RES; }
-const FXI={gem:'💎',star:'⭐',bomb:'💣'};
+const FXI={gem:'💎',star:'⭐',bomb:'💣',dbl:'✌️ 0'};
 function cardTags(r,p,res,qi){
   const L=p.lives||{}, t=[]; const ci=markCell(p,qi);
   if(L.madad===qi) t.push('🤝'); if(L.pukar===qi) t.push('📣'); if(stkIn(r,L,qi)) t.push('🔥'); if(L.swap===qi) t.push('🔀'); if(L.lock===qi) t.push('🔒');
@@ -748,7 +750,7 @@ function wcMineHTML(){
 }
 function reportHtmlMine(){
   const r=state.room, p=r.players[state.name], res=playerResults(state.name), mz=r.myZone;
-  const revMap={}; Object.entries(p.marks).forEach(([ci,qi])=>{revMap[qi]=+ci;});
+  const revMap={}; Object.entries(p.marks).forEach(([ci,qi])=>{ if(revMap[qi]===undefined||(r.questions[qi]&&r.questions[qi].a===p.card[+ci])) revMap[qi]=+ci; });
   const nm=p.baseName||state.name; const L=p.lives||{};
   const rows=r.usedIdx.map(qi=>{ const ci=revMap[qi]; const given=ci!==undefined?p.card[ci]:'—'; const ok=ci!==undefined&&r.questions[qi].a===given; const none=ci===undefined;
     return `<tr class="${none?'n':(ok?'g':'b')}"><td>${qi+1}</td><td>${esc(r.questions[qi].q)}</td><td>${esc(given)}</td><td>${ok||none?'—':esc(r.questions[qi].a)}</td><td class="ic">${none?'—':(ok?'✅':'❌')}</td><td class="ic">${cardTags(r,p,res,qi)}</td></tr>`; }).join('');

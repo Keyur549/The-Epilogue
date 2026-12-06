@@ -137,7 +137,7 @@ function randCode(){ const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s='GYAN'; f
 const rooms = {}; // code -> room object
 
 // ---------- Epilogue: hidden cells, Life Lines, Zone card ----------
-const LIFE_KEYS = ['madad','pukar','streak','swap','lock'];   // Mode-2: madad, pukar · Mode-3: streak, swap, lock
+const LIFE_KEYS = ['madad','pukar','dbl','streak','swap','lock'];   // Mode-2: madad, pukar, dbl (✌️ Double Mark) · Mode-3: streak, swap, lock
 const PUKAR_MAX = 5;   // Zone Pukar: first 5 zone-mates (who already answered) may help
 // 🎁 Mystery Questions (secret until Reveal) and 🗳 Zone Vote questions
 const MYSTERY_N = 3, VOTE_N = 2, VOTE_PTS = 3;
@@ -155,6 +155,7 @@ function modeStats(room,m){
   for(const [n,p] of Object.entries(room.players)){
     let cor=0,wr=0,base=0,fast=null;
     for(const [ci,qi] of Object.entries(p.marks||{})){ const q=room.questions[qi]; if(!q||(q.m||1)!==m||!pos.includes(+qi)) continue;
+      if(markCell(p,+qi,room)!==+ci) continue;   // ✌️ Double Mark: the 2nd (free) cell never scores
       if(q.a===p.card[+ci]){ cor++; base++; const t=(p.markTs||{})[qi], o=(room.qOpenAt||{})[qi]||(closeTs(room,+qi)-((room.qSec||30)*1000)); if(t){ const d=Math.max(0,t-o); if(fast===null||d<fast) fast=d; } }
       else { wr++; if(m!==1) base--; } }
     S[n]={cor,wr,base,fast,ans:cor+wr};
@@ -201,7 +202,8 @@ function streakView(room, p){ const qs=[]; let done=null; const live=(room.statu
   return {stkQ:qs, stkDone:done}; }
 // Mode-3 Recharge: the Player's earlier Mode-2 use of that line is archived and the line becomes usable once more
 function rcTake(p, life){ if (p.lives[life]!=null){ if(!p.lifeOld) p.lifeOld={}; (p.lifeOld[life]=p.lifeOld[life]||[]).push(p.lives[life]); delete p.lives[life]; } p.rcOpen=false; }
-function markCell(p, qi){ const k = Object.keys(p.marks).find(k=>p.marks[k]===qi); return k===undefined ? undefined : +k; }
+// the cell that COUNTS for question qi. With ✌️ Double Mark a player has 2 cells on one question: pass the room to get the right one (if any); without it the lowest cell (neutral, leaks nothing).
+function markCell(p, qi, rm){ const ks = Object.keys(p.marks).filter(k=>p.marks[k]===qi); if(!ks.length) return undefined; if(ks.length>1 && rm){ const a=rm.questions[qi]&&rm.questions[qi].a; const hit=ks.find(k=>p.card[k]===a); if(hit!==undefined) return +hit; } return +ks[0]; }
 function answerOnCard(room, p, qi){ const q = room.questions[qi]; return !!(q && q.a!==undefined && p.card.includes(q.a)); }
 // hidden cells per mode: Mode 1 = 2 stars; Mode 2 = 2 stars + 2 bombs; Mode 3 = 1 diamond jackpot + 2 stars + 2 bombs
 function makeHidden(card, questions){
@@ -252,7 +254,7 @@ function zoneCompute(r, full){
   r.usedIdx.forEach((qi,i)=>{ pos[qi]=i; });
   for (const [n,p] of Object.entries(r.players)){
     const iv = {}; let f = 1e9;
-    for (const [ci,qi] of Object.entries(p.marks)){ iv[qi]=+ci; if (pos[qi]!==undefined && pos[qi]<f) f=pos[qi]; }
+    for (const [ci,qi] of Object.entries(p.marks)){ if(iv[qi]===undefined) iv[qi]=+ci; if (pos[qi]!==undefined && pos[qi]<f) f=pos[qi]; }
     inv[n]=iv; first[n]=f;
     const k = zkey(p); if (!k) continue;
     (Z[k] = Z[k] || {key:k, zone:String(p.zone).trim(), names:[]}).names.push(n);
@@ -310,9 +312,11 @@ function playerResults(room, pname){
   const p = room.players[pname];
   const cellState = Array(25).fill('none'), pts = Array(25).fill(0), fx = Array(25).fill('');
   let base=0, hiddenPts=0, streakPts=0, gems=0, stars=0, bombs=0;
+  const freeCells = new Set();
   Object.entries(p.marks).forEach(([ci,qi]) => {
     ci = +ci; const q = room.questions[qi]; const right = !!(q && q.a === p.card[ci]);
     cellState[ci] = right ? 'green' : 'red';
+    if (markCell(p,qi,room)!==ci){ freeCells.add(ci); fx[ci]='dbl'; return; }   // ✌️ Double Mark: the other cell is free — no points, no penalty, no bomb
     const h = (p.hid && p.hid[ci]) || ''; 
     const qm = (q&&q.m)||1; let b = right ? 1 : (qm===1 ? 0 : -1), ex = 0;
     if (right){ if (h==='gem'){ ex=GEM_PTS; gems++; } else if (h==='star'){ ex=STAR_PTS; stars++; } }
@@ -321,21 +325,22 @@ function playerResults(room, pname){
     pts[ci] = b + ex;
   });
   (p.hid||[]).forEach((h,ci)=>{ fx[ci]=h; });
+  freeCells.forEach(ci=>{ fx[ci]='dbl'; });
   const usedAnswers = room.usedIdx.map(i => room.questions[i].a);
   for (let ci=0; ci<25; ci++) if (cellState[ci]==='none' && usedAnswers.includes(p.card[ci])) cellState[ci]='yellow';
   const correctRows = LINES.filter(line => line.every(ci=>cellState[ci]==='green')).length;
   const correctCount = cellState.filter(s=>s==='green').length;
-  const wrongCount = cellState.filter(s=>s==='red').length;
+  const wrongCount = cellState.filter((s,i)=>s==='red'&&!freeCells.has(i)).length;
   const fullHouse = cellState.every(s=>s==='green');
   let streakOk = null;
-  for (const sq of streakStarts(p)){ const w = streakWindow(room, sq, p); if (!w) continue; const okAll = w.every(q=>{ const ci=markCell(p,q); return ci!==undefined && p.card[ci]===room.questions[q].a; }); streakPts += okAll ? STREAK_WIN : STREAK_LOSE; streakOk = okAll; }
+  for (const sq of streakStarts(p)){ const w = streakWindow(room, sq, p); if (!w) continue; const okAll = w.every(q=>{ const ci=markCell(p,q,room); return ci!==undefined && p.card[ci]===room.questions[q].a; }); streakPts += okAll ? STREAK_WIN : STREAK_LOSE; streakOk = okAll; }
   let mysteryPts = 0; const mysteryQs = [];
-  for (const qi of (room.mystery||[])){ if(!room.usedIdx.includes(qi)) continue; const ci=markCell(p,qi); if(ci===undefined || room.questions[qi].a!==p.card[ci]) continue; const pt=mystReward(room,pname,qi); mysteryPts+=pt; mysteryQs.push({qi,pts:pt}); }
+  for (const qi of (room.mystery||[])){ if(!room.usedIdx.includes(qi)) continue; const ci=markCell(p,qi,room); if(ci===undefined || room.questions[qi].a!==p.card[ci]) continue; const pt=mystReward(room,pname,qi); mysteryPts+=pt; mysteryQs.push({qi,pts:pt}); }
   const sank=[]; let sankPts=0, zonePrat=0; const SS=sankSummary(room), KF=karmaFx(room);
   for(const [ms,picks] of Object.entries(room.sank||{})){ const m=+ms; if(!modeComplete(room,m)) continue; let pick=picks[pname], auto=false; if(!pick){ pick=SANK[0]; auto=true; } const got=modeStats(room,m)[pname].cor, met=!auto&&got>=pick, i=SANK.indexOf(pick), pts=met?SANK_PTS[i]:SANK_PEN[i]; sankPts+=pts; sank.push({m,pick,got,met,pts,auto}); }
   const zk=zkey(p), prat=[]; for(const [ms,zs] of Object.entries(SS)){ const z=zs[zk]; if(z){ const pts=z.ok?PRAT_PTS:PRAT_PEN; zonePrat+=pts; prat.push({m:+ms,met:z.met,count:z.count,pct:Math.round(z.pct*100),ok:z.ok,pts}); } }
   const karmaP=(KF.p[pname]||[]).slice(), karmaZ=(KF.z[zk]||[]).slice(); const karmaPts=karmaP.reduce((a,x)=>a+x.pts,0), karmaZPts=karmaZ.reduce((a,x)=>a+x.pts,0);
-  const pukarRows=[]; let pukarPts=0; for(const E of Object.values(room.pukar||{})){ if(E.helpers[pname]===undefined) continue; const q=room.questions[E.qi], ci=markCell(p,E.qi), right=!!(q&&ci!==undefined&&p.card[ci]===q.a), pts=1+(right?1:0); pukarPts+=pts; pukarRows.push({qi:E.qi,asker:E.asker,right,pts}); }
+  const pukarRows=[]; let pukarPts=0; for(const E of Object.values(room.pukar||{})){ if(E.helpers[pname]===undefined) continue; const q=room.questions[E.qi], ci=markCell(p,E.qi,room), right=!!(q&&ci!==undefined&&p.card[ci]===q.a), pts=1+(right?1:0); pukarPts+=pts; pukarRows.push({qi:E.qi,asker:E.asker,right,pts}); }
   const personal = base + hiddenPts + streakPts + mysteryPts + sankPts + karmaPts + pukarPts;
   const zi = room.zoneInfo && room.zoneInfo[zkey(p)];
   const zoneBonus = (zi ? zi.bonus : 0) + zonePrat + karmaZPts;
@@ -357,10 +362,10 @@ function computeAll(r){
   // per-question stats, Life Line use and hidden-cell stats for the Dashboard
   r.qStats = r.usedIdx.map(qi=>{
     const q = r.questions[qi]; let c=0, w=0, none=0;
-    for (const p of Object.values(r.players)){ const ci=markCell(p,qi); if(ci===undefined) none++; else if(p.card[ci]===q.a) c++; else w++; }
+    for (const p of Object.values(r.players)){ const ci=markCell(p,qi,r); if(ci===undefined) none++; else if(p.card[ci]===q.a) c++; else w++; }
     return {qi, m:q.m||1, correct:c, wrong:w, none, pct: Math.round(c*100/Math.max(1,c+w+none))};
   });
-  const LS = {madad:0,pukar:0,streak:0,swap:0,lock:0};
+  const LS = {madad:0,pukar:0,dbl:0,streak:0,swap:0,lock:0};
   for (const p of Object.values(r.players)) for (const k of LIFE_KEYS) LS[k] += ((p.lives && p.lives[k]!=null)?1:0) + ((p.lifeOld&&p.lifeOld[k])?p.lifeOld[k].length:0);
   r.lifeStats = LS;
   const HS = {gemHit:0, gemTotal:0, starHit:0, starTotal:0, bombHit:0, bombTotal:0};
@@ -490,7 +495,7 @@ function emitZoneLive(code, r){
   for (const p of Object.values(r.players)){
     const k = zkey(p); if (!k) continue; const z = S[k] || (S[k]={act:0,c:0});
     if (Object.keys(p.marks).length) z.act++;
-    const ci = markCell(p,qi); if (ci!==undefined && p.card[ci]===q.a) z.c++;
+    const ci = markCell(p,qi,r); if (ci!==undefined && p.card[ci]===q.a) z.c++;
   }
   for (const k of Object.keys(S)){ const z=S[k]; io.to(code+'#z:'+k).emit('zlive', {qi, n:z.act, c:z.c, pct: z.act>=3 ? Math.round(z.c*100/z.act) : null}); }
 }
@@ -509,7 +514,7 @@ function playerShields(r, name){
   const p=r.players[name]; if(!p) return 0;
   const seq=r.usedIdx||[], pos=seq.indexOf(r.curIdx), upto=pos<0?seq.length:pos; let run=0, done=0;
   for(let i=0;i<upto;i++){ const qi=seq[i], q=r.questions[qi]; if(!q||!p.card.includes(q.a)) continue;
-    const ci=markCell(p,qi); if(ci!==undefined && p.card[ci]===q.a){ if(++run===PSH_RUN){ done++; run=0; } } else run=0; }
+    const ci=markCell(p,qi,r); if(ci!==undefined && p.card[ci]===q.a){ if(++run===PSH_RUN){ done++; run=0; } } else run=0; }
   return done-((r.pshU||{})[name]||0);
 }
 const zchKey = z => String(z||'').trim().toLowerCase();
@@ -994,6 +999,8 @@ io.on('connection', (socket) => {
     const old = markCell(p, r.curIdx);
     if (old!==undefined){
       // already answered: only allowed once, and only after 🔄 Change Answer was switched on for THIS question
+      // ✌️ Double Mark armed for THIS question: one extra cell allowed (a wrong one costs nothing if the other is right)
+      if (p.lives.dbl===r.curIdx && p.marks[ci]===undefined && Object.values(p.marks).filter(v=>v===r.curIdx).length<2){ p.marks[ci]=r.curIdx; touch(socket,code,name); }
       return;                                                  // one answer only (🔄 Change was replaced by 📣 Zone Pukar)
     }
     if (p.marks[ci]!==undefined) return;
@@ -1012,7 +1019,7 @@ io.on('connection', (socket) => {
     if(!p.lives) p.lives = {};
     const cur = r.curIdx, q = r.questions[cur]; const qm = (q&&q.m)||1;
     if (qm===1) return fail('🛡 Mode-1 માં કોઈ Life Line નથી.');
-    if (qm===2 && !['madad','pukar'].includes(life)) return fail('Mode-2 માં ફક્ત 🤝 Zone Madad અને 📣 Zone Pukar વાપરી શકાય.');
+    if (qm===2 && !['madad','pukar','dbl'].includes(life)) return fail('Mode-2 માં ફક્ત 🤝 Zone Madad, 📣 Zone Pukar અને ✌️ Double Mark વાપરી શકાય.');
     if (qm===3 && !['streak','swap','lock'].includes(life)) return fail('Mode-3 માં ફક્ત 🔥 Bonus Streak, 🔀 Card Swap અને 🔒 Line Lock વાપરી શકાય.');
     if (p.lives[life]!=null) return fail('આ Life Line તમે પહેલેથી વાપરી લીધી છે.');
     if (LIFE_KEYS.some(k=>p.lives[k]===cur)) return fail('આ પ્રશ્નમાં એક Life Line વપરાઈ ગઈ છે. એક પ્રશ્નમાં ફક્ત એક.');
@@ -1035,6 +1042,12 @@ io.on('connection', (socket) => {
       p.lockLine = li; p.lives.lock = cur; touch(socket,code,name); return cb && cb({ok:true});
     }
     const zk = zkey(p);
+    if (life==='dbl'){
+      if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Double Mark વપરાઈ નથી.');   // answer not on this card: NOT used up
+      const have=Object.values(p.marks).filter(v=>v===cur).length, free=25-Object.keys(p.marks).length;
+      if (have>=2 || free<(have?1:2)) return fail('Double Mark માટે Card માં પૂરતા ખાલી ખાના નથી.');
+      p.lives.dbl = cur; touch(socket,code,name); return cb && cb({ok:true});
+    }
     if (life==='pukar'){
       if (!zk) return fail('Zone વગર Zone Pukar ન વપરાય.');
       if (!p.card.includes(q.a)) return fail('આ પ્રશ્નનો જવાબ તમારા Card માં નથી — Life Line વપરાઈ નથી.');   // answer not on this card: NOT used up

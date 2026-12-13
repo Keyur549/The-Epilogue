@@ -1448,5 +1448,25 @@ function zchHTML(r,p){ try{ if(r.zchOff||!p||!zchKey2(p.zone)||!r.zoneProg||r.zo
   document.body.classList.add('chshake'); setTimeout(function(){ try{ d.remove(); document.body.classList.remove('chshake'); }catch(e){} },1150);
   try{ if(navigator.vibrate) navigator.vibrate([80,40,80]); }catch(e){} }catch(e){} },250); })();
 </script>
+<style id="fitcss">
+.grid .cell{line-height:1.15;padding:4px 3px;overflow-wrap:normal;word-break:normal;hyphens:none;-webkit-text-size-adjust:100%}
+.grid .cell:has(.badge,.ln,.lk,.pt){padding-top:12px;padding-bottom:10px}
+.grid .cell .badge,.grid .cell .lk,.grid .cell .ln,.grid .cell .pt{line-height:1.2}
+</style>
+<script id="fitjs">
+/* answers auto-fit: har khana ma text pura ma baithe tem font nano-motu thay */
+(function(){var q=0;
+function fit(){q=0;var cs=document.querySelectorAll('.grid .cell');
+ for(var i=0;i<cs.length;i++){var c=cs[i]; if(!c.clientWidth) continue;
+  var f=Math.min(16,Math.max(10,c.clientWidth/4)); c.style.overflowWrap='normal'; c.style.fontSize=f+'px'; var n=0;
+  while(n++<24&&f>8.5&&(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1)){ f-=0.5; c.style.fontSize=f+'px'; }
+  if(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1){ c.style.overflowWrap='anywhere'; n=0; while(n++<12&&f>8.5&&(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1)){ f-=0.5; c.style.fontSize=f+'px'; } }
+ } }
+function sch(){ if(!q) q=requestAnimationFrame(fit); }
+try{ new MutationObserver(sch).observe(document.body,{childList:true,subtree:true,characterData:true}); }catch(e){}
+window.addEventListener('resize',sch); window.addEventListener('orientationchange',sch);
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(sch); sch();
+})();
+</script>
 </body>
 </html>

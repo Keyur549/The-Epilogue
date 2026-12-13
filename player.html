@@ -1222,12 +1222,21 @@ function render0(){
 /* tap-safe rendering: never rebuild the screen while a finger is down on a cell/button (this was eating taps) */
 var __press=0,__pend=false,__pt=null;
 /* long answers used to be cut off inside the small cells: shrink each cell's text until the whole answer is visible */
-function __fit(){ try{ document.querySelectorAll('.cell').forEach(function(c){
-  var base=parseFloat(getComputedStyle(c).fontSize)||12.8; c.style.fontSize=''; base=parseFloat(getComputedStyle(c).fontSize)||base;
-  var over=function(){ return c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1; };
-  c.style.lineHeight='1.1'; c.style.overflowWrap='normal';
-  var fs=base,n=0; while(n++<30&&fs>9&&over()){ fs-=0.4; c.style.fontSize=fs+'px'; }
-  if(over()){ c.style.overflowWrap='anywhere'; fs=base; c.style.fontSize=fs+'px'; n=0; while(n++<40&&fs>7&&over()){ fs-=0.4; c.style.fontSize=fs+'px'; } } }); }catch(e){} }
+function __fit(){ try{
+  var cs=document.querySelectorAll('.cell'); if(!window.__fc) window.__fc={};
+  for(var i=0;i<cs.length;i++){ var c=cs[i], w=c.clientWidth, h=c.clientHeight; if(!w||!h) continue;
+    var t=(c.firstChild&&c.firstChild.nodeType===3)?c.firstChild.nodeValue:(c.textContent||''), key=t+'|'+w+'x'+h, hit=window.__fc[key];
+    if(hit){ c.style.fontSize=hit[0]; c.style.overflowWrap=hit[1]; c.style.lineHeight='1.12'; continue; }
+    var over=function(){ return c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1; };
+    c.style.lineHeight='1.12'; c.style.overflowWrap='normal';
+    var f=Math.min(16,Math.max(10,w/4.2)), n=0; c.style.fontSize=f+'px';
+    while(n++<40&&f>8.5&&over()){ f-=0.4; c.style.fontSize=f+'px'; }
+    if(over()){ c.style.overflowWrap='anywhere'; n=0; while(n++<30&&f>7&&over()){ f-=0.4; c.style.fontSize=f+'px'; } }
+    window.__fc[key]=[c.style.fontSize,c.style.overflowWrap]; }
+ }catch(e){} }
+(function(){ var tm; function re(){ clearTimeout(tm); tm=setTimeout(function(){ window.__fc={}; try{ __fit(); }catch(e){} },120); }
+ window.addEventListener('resize',re); window.addEventListener('orientationchange',re);
+ try{ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(re); if(document.fonts) document.fonts.addEventListener&&document.fonts.addEventListener('loadingdone',re); }catch(e){} })();
 function render(){ if(__press){ __pend=true; return; } render0(); __fit(); }
 function __prel(){ if(!__press) return; __press=0; clearTimeout(__pt); if(__pend){ __pend=false; render0(); __fit(); } }
 document.addEventListener('pointerdown',function(e){ var t=e.target; if(t&&t.closest&&t.closest('.cell,button,[onclick]')){ __press=1; clearTimeout(__pt); __pt=setTimeout(__prel,1800); } },true);
@@ -1449,24 +1458,8 @@ function zchHTML(r,p){ try{ if(r.zchOff||!p||!zchKey2(p.zone)||!r.zoneProg||r.zo
   try{ if(navigator.vibrate) navigator.vibrate([80,40,80]); }catch(e){} }catch(e){} },250); })();
 </script>
 <style id="fitcss">
-.grid .cell{line-height:1.15;padding:4px 3px;overflow-wrap:normal;word-break:normal;hyphens:none;-webkit-text-size-adjust:100%}
-.grid .cell:has(.badge,.ln,.lk,.pt){padding-top:12px;padding-bottom:10px}
-.grid .cell .badge,.grid .cell .lk,.grid .cell .ln,.grid .cell .pt{line-height:1.2}
+/* ek j padding badha khana ma (marked / unmarked same) — jethi font size khana dabavta badlay nahi */
+.grid .cell,.cell{line-height:1.12;padding:11px 3px 9px;overflow-wrap:normal;word-break:normal;hyphens:none}
 </style>
-<script id="fitjs">
-/* answers auto-fit: har khana ma text pura ma baithe tem font nano-motu thay */
-(function(){var q=0;
-function fit(){q=0;var cs=document.querySelectorAll('.grid .cell');
- for(var i=0;i<cs.length;i++){var c=cs[i]; if(!c.clientWidth) continue;
-  var f=Math.min(16,Math.max(10,c.clientWidth/4)); c.style.overflowWrap='normal'; c.style.fontSize=f+'px'; var n=0;
-  while(n++<24&&f>8.5&&(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1)){ f-=0.5; c.style.fontSize=f+'px'; }
-  if(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1){ c.style.overflowWrap='anywhere'; n=0; while(n++<12&&f>8.5&&(c.scrollHeight>c.clientHeight+1||c.scrollWidth>c.clientWidth+1)){ f-=0.5; c.style.fontSize=f+'px'; } }
- } }
-function sch(){ if(!q) q=requestAnimationFrame(fit); }
-try{ new MutationObserver(sch).observe(document.body,{childList:true,subtree:true,characterData:true}); }catch(e){}
-window.addEventListener('resize',sch); window.addEventListener('orientationchange',sch);
-if(document.fonts&&document.fonts.ready) document.fonts.ready.then(sch); sch();
-})();
-</script>
 </body>
 </html>
